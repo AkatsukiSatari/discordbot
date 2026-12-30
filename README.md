@@ -9,6 +9,7 @@ Gõ `/market help` để xem danh sách lệnh và hướng dẫn chơi riêng t
 Mỗi người bắt đầu với **100.000 điểm mô phỏng** trên từng server. Mục tiêu là theo dõi hoạt động doanh nghiệp và tăng tổng tài sản qua nhiều quý. Điểm chỉ dùng trong game, không nạp, rút hay quy đổi.
 
 - `/market pay nguoi_nhan:@Minh so_tien:5000` chuyển 5.000 điểm khả dụng sau khi bạn xác nhận. Nếu chỉ chọn người nhận, bot sẽ mở ô nhập số điểm. Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. Nút xác nhận có hiệu lực 2 phút. Nếu số dư thay đổi, hãy tạo lệnh mới.
+- `/market profile` chỉ hiển thị cho bạn. Sau khi tham gia bằng `/market menu`, bạn có thể xem thứ hạng, số dư, tổng tài sản, lãi lỗ đầu tư và số lượng cùng giá trị cổ phiếu của từng công ty trong server. Mã chưa sở hữu vẫn hiện 0 cổ phiếu.
 - `/market top` mở riêng bảng xếp hạng tổng tài sản trong server. Bạn thấy 10 người đứng đầu và vị trí của mình. Những người có tài sản bằng nhau cùng hạng. Xem bảng không tạo tài khoản.
 
 1. **Bảng giá** hiển thị tin kinh tế, giá từng mã, thay đổi từ quý trước và biểu đồ nến Nhật 12 quý từ trái sang phải. Mỗi mã có thang giá riêng.

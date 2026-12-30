@@ -40,6 +40,37 @@ def add_ranking(embed, engine, guild, user, q):
                     value="\n".join(rows) or "Chưa có người chơi. Mở /market menu để tham gia.", inline=False)
 
 
+def add_balances(embed, cash, equity):
+    embed.add_field(name="Điểm khả dụng", value=points(cash))
+    embed.add_field(name="Giá trị cổ phiếu", value=points(equity - cash))
+    embed.add_field(name="Tổng tài sản", value=f"**{points(equity)}**")
+
+
+def profile_embed(engine, guild, member, q):
+    account = engine.read_account(guild, member.id)
+    equity = account.equity(q)
+    net = engine.net_transfers(guild, member.id)
+    profit = equity - CAPITAL - net
+    ranking = engine.ranking(guild, q)
+    rank = 1 + sum(total > equity for _, total in ranking)
+    embed = discord.Embed(title="Hồ sơ Market", colour=0x5865F2,
+                          description=f"Hạng **#{rank}** trong {len(ranking)} người chơi trên server")
+    embed.set_author(name=member.display_name, icon_url=member.display_avatar.url)
+    add_balances(embed, account.cash, equity)
+
+    prices = quotes(q)
+    rows = []
+    for code, company in COMPANIES.items():
+        qty, _ = account.holdings.get(code, (0, 0))
+        value = qty * prices[code].price
+        rows.append(f"**{code}** · {company.name} — **{points(qty)} cổ phiếu** · {points(value)} điểm")
+    embed.add_field(name="Số lượng và giá trị theo công ty", value="\n".join(rows), inline=False)
+    embed.add_field(name="Lãi/lỗ đầu tư", value=f"**{amount(profit)} điểm**")
+    embed.add_field(name="Điểm nhận trừ điểm chuyển", value=amount(net))
+    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển và nhận điểm")
+    return embed
+
+
 def render(account, engine, guild, user, q, symbol, page, notice=""):
     state, movement, color = market_state(q)
     prices = quotes(q)
@@ -89,9 +120,7 @@ def render(account, engine, guild, user, q, symbol, page, notice=""):
                         value="\n".join(transfers) or "Chưa chuyển hoặc nhận điểm.", inline=False)
     elif page == "ranking":
         add_ranking(embed, engine, guild, user, q)
-    embed.add_field(name="Điểm khả dụng", value=points(account.cash))
-    embed.add_field(name="Cổ phiếu", value=points(equity - account.cash))
-    embed.add_field(name="Tổng tài sản", value=f"**{points(equity)}**")
+    add_balances(embed, account.cash, equity)
     embed.add_field(name=f"{symbol}  ·  {prices[symbol].price} điểm/cổ phiếu  ·  {change(q, symbol):+.2f}%",
                     value=f"Đang giữ **{points(owned)}**  ·  Báo cáo mới <t:{next_report(q)}:R>", inline=False)
     if page == "board":
@@ -446,6 +475,16 @@ class MarketCog(commands.Cog):
         view = Dashboard(self.engine, interaction.guild_id, interaction.user.id)
         embed, files = await view.presentation(interaction)
         await interaction.response.send_message(embed=embed, files=files, view=view, ephemeral=True,
+                                                allowed_mentions=discord.AllowedMentions.none())
+
+    @market.command(name="profile", description="Xem hồ sơ, tài sản, thứ hạng và số cổ phiếu của bạn ở từng công ty")
+    async def profile(self, interaction: discord.Interaction):
+        try:
+            embed = profile_embed(self.engine, interaction.guild_id, interaction.user, quarter())
+        except TradeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        await interaction.response.send_message(embed=embed, ephemeral=True,
                                                 allowed_mentions=discord.AllowedMentions.none())
 
     @market.command(name="pay", description="Chuyển điểm khả dụng cho người chơi cùng server")

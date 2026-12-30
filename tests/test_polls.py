@@ -59,7 +59,7 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
             bot.tree.sync.assert_awaited_once_with(guild=guild)
             self.assertEqual(len(bot.tree.get_commands(guild=guild)), 8)
             group = bot.tree.get_command("market", guild=guild)
-            self.assertEqual({c.name for c in group.commands}, {"menu", "help", "pay", "top"})
+            self.assertEqual({c.name for c in group.commands}, {"menu", "help", "pay", "top", "profile"})
             self.assertTrue(all(c.binding is bot.market for c in group.commands))
 
 

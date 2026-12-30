@@ -321,6 +321,61 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         await form.on_submit(i)
         self.assertNotIn("view", i.response.send_message.call_args.kwargs)
 
+    async def test_profile_private_without_automatic_enrollment(self):
+        i = interaction()
+        await self.cog.market.get_command("profile").callback(self.cog, i)
+        reply = i.response.send_message.call_args
+        self.assertTrue(reply.kwargs["ephemeral"])
+        self.assertIn("/market menu", reply.args[0])
+        self.assertEqual(self.engine.ranking(7, 100), [])
+
+    async def test_profile_all_companies_after_buys_and_sales(self):
+        i = interaction()
+        i.user.display_name = "Minh"
+        i.user.display_avatar.url = "https://example.org/avatar.png"
+        profile = self.cog.market.get_command("profile")
+        for guild, user in [(7, 8), (7, 9), (19, 8)]:
+            self.engine.account(guild, user)
+        with patch("market.quarter", return_value=100), patch("cogs.market.quarter", return_value=100):
+            for request, (guild, user, code, side, qty) in enumerate([
+                (7, 8, "MAY", "buy", 12), (7, 8, "MAY", "sell", 5),
+                (7, 8, "GIO", "buy", 4), (7, 8, "LUA", "buy", 3),
+                (7, 8, "LUA", "sell", 3), (7, 9, "HAI", "buy", 1),
+                (19, 8, "HAI", "buy", 2),
+            ], 1):
+                self.engine.execute(Order(guild, user, code, side, qty, 100, request))
+            before = self.engine.db.total_changes
+            await profile.callback(self.cog, i)
+            self.assertEqual(self.engine.db.total_changes, before)
+        reply = i.response.send_message.call_args.kwargs
+        self.assertTrue(reply["ephemeral"])
+        embed = reply["embed"]
+        self.assertEqual(embed.author.name, "Minh")
+        self.assertIn("#1", embed.description)
+        fields = {f.name: f.value for f in embed.fields}
+        rows = fields["Số lượng và giá trị theo công ty"].splitlines()
+        self.assertEqual(len(rows), len(COMPANIES))
+        for code, qty in {"MAY": 7, "GIO": 4, "LUA": 0, "HAI": 0}.items():
+            row = next(line for line in rows if code in line)
+            self.assertIn(COMPANIES[code].name, row)
+            self.assertIn(f"**{qty} cổ phiếu**", row)
+            value = qty * quotes(100)[code].price
+            self.assertIn(f"{value:,} điểm".replace(",", "."), row)
+        self.assertIn("100.000", fields["Tổng tài sản"])
+
+    async def test_profile_transfers_affect_rank_but_not_profit(self):
+        i = interaction()
+        for uid in (8, 9, 10):
+            self.engine.account(7, uid)
+        self.engine.transfer(Transfer(7, 8, 9, 5000, 1), expected=CAPITAL)
+        await self.cog.market.get_command("profile").callback(self.cog, i)
+        embed = i.response.send_message.call_args.kwargs["embed"]
+        self.assertIn("#3", embed.description)
+        fields = {f.name: f.value for f in embed.fields}
+        self.assertEqual(fields["Điểm khả dụng"], "95.000")
+        self.assertIn("+0 điểm", fields["Lãi/lỗ đầu tư"])
+        self.assertEqual(fields["Điểm nhận trừ điểm chuyển"], "-5.000")
+
     async def test_top_read_only_ties_and_own_rank(self):
         i = interaction()
         top = self.cog.market.get_command("top")

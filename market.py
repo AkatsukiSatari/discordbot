@@ -232,9 +232,10 @@ class Market:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO market_accounts VALUES (?,?,?)",
                             (guild, user, CAPITAL))
-        return self._read(guild, user)
+        return self.read_account(guild, user)
 
-    def _read(self, guild, user):
+    def read_account(self, guild, user):
+        """Load an existing portfolio without enrolling the user in the game."""
         ids = (guild, user)
         account = self.db.execute("SELECT cash FROM market_accounts WHERE guild=? AND user=?", ids).fetchone()
         if account is None:
@@ -250,7 +251,7 @@ class Market:
             raise TradeError("Nhập số cổ phiếu nguyên từ 1 đến 999999.")
         if order.period != quarter():
             raise TradeError("Đã sang quý mới. Hãy cập nhật giá rồi đặt lại lệnh.")
-        portfolio = self._read(order.guild, order.user)
+        portfolio = self.read_account(order.guild, order.user)
         owned, cost = portfolio.holdings.get(order.symbol, (0, 0))
         if order.side == "buy" and order.total > portfolio.cash:
             raise TradeError(f"Không đủ điểm. Với số dư hiện tại bạn mua được tối đa {portfolio.cash // order.price} cổ phiếu.")
