@@ -5,11 +5,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
-from cogs.music import Session
+from cogs.music import Session, Controls, music_card, reference_card
 from cogs.welcome import Welcome
 from main import MusicBot
 from music.player import Player
-from music.search import MusicError, Search, Track, freepd, goldberg, normalize, rank
+from music.search import (MusicError, Reference, Search, Track, freepd, goldberg,
+                          media_link, normalize, rank)
 
 
 def song(name):
@@ -24,12 +25,23 @@ class Voice:
         self.started = []
         self.after = None
         self.connected = True
+        self.paused = False
+
+    def pause(self):
+        self.paused = True
+
+    def resume(self):
+        self.paused = False
+
+    def is_paused(self):
+        return self.paused
 
     def is_connected(self):
         return self.connected
 
     def play(self, source, *, after):
         assert self.after is None
+        self.paused = False
         self.started.append(source)
         self.after = after
 
@@ -114,6 +126,22 @@ class PlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(p.expired(True, 63))
         self.assertTrue(p.expired(True, 123))
 
+    async def test_skip_paused_loop_and_late_callback(self):
+        p = self.player
+        for t in (A, B, C):
+            p.submit(t, True)
+        p.toggle()
+        self.voice.pause()
+        p.skip()
+        await asyncio.sleep(0)
+        self.assertEqual(p.current, B)
+        self.assertFalse(p.looping or self.voice.is_paused())
+        self.assertEqual(list(p.queue), [C])
+        p.skip()
+        p.skip()
+        await asyncio.sleep(0)
+        self.assertIsNone(p.current)
+
     async def test_isolation_and_queue_length(self):
         other = Player(self.messages.append, source=lambda t: t)
         other.voice = Voice()
@@ -156,6 +184,42 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.user.voice = None
         with self.assertRaisesRegex(MusicError, "vào một phòng"):
             await self.request("A")
+
+    async def test_control_panel_permissions_and_updates(self):
+        await self.request("A")
+        await self.request("B")
+        s = self.session
+        s.panel = SimpleNamespace(edit=AsyncMock())
+        await s.refresh()
+        i = self.interaction
+        i.guild_id = 10
+        i.client = MagicMock()
+        i.client.store.rule.return_value = None
+        i.response = SimpleNamespace(defer=AsyncMock(), send_message=AsyncMock())
+        self.assertIsInstance(s.controls, Controls)
+        self.assertEqual([b.label for b in s.controls.children], ["Pause","Resume","Skip","Loop","Stop"])
+        old = s.controls
+        await old.children[0].callback(i)
+        self.assertTrue(self.voice.is_paused())
+        self.assertTrue(s.controls.children[0].disabled)
+        await old.children[2].callback(i)
+        self.assertEqual(s.player.current, A)
+        await s.controls.children[1].callback(i)
+        self.assertFalse(self.voice.is_paused())
+        await s.controls.children[3].callback(i)
+        self.assertTrue(s.player.looping)
+        i.client.store.rule.return_value = {"user:2"}
+        i.user.roles = []
+        await s.controls.children[4].callback(i)
+        i.client.store.rule.assert_called_with(10, "stop")
+        self.assertTrue(self.voice.connected)
+        i.client.store.rule.return_value = None
+        await s.controls.children[2].callback(i)
+        await asyncio.sleep(0)
+        self.assertEqual(s.panel.edit.call_args.kwargs["embed"].title, "B")
+        await s.controls.children[4].callback(i)
+        self.assertFalse(self.voice.connected)
+        self.assertIsNone(s.controls)
 
     async def test_connect(self):
         self.guild.voice_client = None
@@ -218,6 +282,47 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BotTests(unittest.IsolatedAsyncioTestCase):
+    def test_canonical_links_and_rejection(self):
+        expected = "https://www.youtube.com/watch?v=abcdefghijk"
+        for url in ("youtu.be/abcdefghijk?si=123", "https://music.youtube.com/watch?v=abcdefghijk&list=123",
+                    "https://www.youtube.com/shorts/abcdefghijk"):
+            self.assertEqual(media_link(url), expected)
+        spotify = "https://open.spotify.com/track/" + "a"*22
+        self.assertEqual(media_link(spotify.replace("/track/", "/intl-vi/track/") + "?si=x"), spotify)
+        for bad in ("file:///tmp/x", "https://youtu.be.example.org/abcdefghijk",
+                    "https://open.spotify.com/playlist/123", "https://youtube.com/watch?v=bad"):
+            with self.assertRaises(MusicError):
+                media_link(bad)
+
+    async def test_link_metadata_never_supplies_audio(self):
+        s = Search(None)
+        link = "https://youtu.be/abcdefghijk"
+        ref = Reference(media_link(link), "Someone - Attic Secrets (Official Audio)", "Someone",
+                        "Album", "3:22", "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg")
+        s.metadata = AsyncMock(return_value=ref)
+        original = song("Attic Secrets")
+        s.catalogue = AsyncMock(return_value=[original])
+        match, = await s.find(link)
+        self.assertEqual(match.url, original.url)
+        self.assertEqual(match.page, original.page)
+        self.assertEqual(reference_card(match.reference).fields[-1].value, "3:22")
+        p = Player(lambda _: None, source=lambda t:t)
+        p.voice = Voice()
+        p.submit(match, False)
+        self.assertEqual(music_card(p).thumbnail.url, ref.cover)
+        s.catalogue.return_value = [A]
+        with self.assertRaises(MusicError):
+            await s.find(link)
+
+    async def test_youtube_fallback_deduplicates_and_caps_choices(self):
+        s = Search(None)
+        s.catalogue = AsyncMock(return_value=[
+            Track(str(n), "Test", f"https://example.org/{n}.mp3", "https://example.org") for n in range(8)
+        ])
+        refs = [Reference("https://www.youtube.com/watch?v=abcdefghijk", str(n)) for n in range(8)]
+        s.youtube_titles = AsyncMock(return_value=[refs[0], *refs])
+        self.assertEqual([t.title for t in await s.find("unknown")], list("01234"))
+
     async def test_commands(self):
         async with MusicBot() as bot:
             bot.tree.sync = AsyncMock(return_value=[])

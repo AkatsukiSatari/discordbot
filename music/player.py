@@ -38,8 +38,9 @@ class Stream(discord.FFmpegOpusAudio):
 class Player:
     """One player per guild. All mutations run on the Discord event loop."""
 
-    def __init__(self, notify: Callable[[str], None], source=Stream):
+    def __init__(self, notify: Callable[[str], None], source=Stream, *, changed=None):
         self.notify = notify
+        self.changed = changed
         self.source = source
         self.current: Track | None = None
         self.queue: deque[Track] = deque()
@@ -91,6 +92,13 @@ class Player:
         self.looping = not self.looping
         return self.looping
 
+    def skip(self):
+        if not self.current or not self.voice:
+            raise MusicError("Chưa có bài nào đang phát.")
+        self.looping = False
+        self.voice.stop()
+        self._finished(self._generation, None)
+
     def _finished(self, generation: int, error: Exception | None):
         if generation != self._generation or not self.current:
             return
@@ -119,9 +127,14 @@ class Player:
                 log.exception("Không thể mở bài tiếp theo.")
                 self.notify(f"Đã bỏ qua **{safe(track.title)}** do lỗi phát.")
                 continue
-            self.notify(now_playing(track))
+            if self.changed:
+                self.changed()
+            else:
+                self.notify(now_playing(track))
             return
         self.idle_since = time.monotonic()
+        if self.changed:
+            self.changed()
 
     def reset(self):
         self._generation += 1

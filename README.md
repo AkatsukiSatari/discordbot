@@ -100,7 +100,9 @@ Với bình chọn cũ chưa được lưu, dán liên kết hoặc chỉ địn
 | `/loop` | Bật lặp bài đang phát. Gọi lại để tắt, bot chuyển bài khi bài hiện tại kết thúc. |
 | `/stop` | Dừng, hủy các yêu cầu đang chờ, xóa danh sách, tắt lặp và rời phòng. |
 
-Chọn lệnh trong giao diện Discord rồi nhập tên vào ô `ten_bai_hat`. Nếu tên khớp nhiều kết quả và không có kết quả trùng chính xác, người gọi có 25 giây để chọn. Các lệnh tìm bài được xử lý theo thứ tự trong mỗi server.
+Trong `/play` và `/queue`, nhập tên hoặc dán link video YouTube, YouTube Music, youtu.be hoặc link bài hát open.spotify.com/track vào ô `ten_bai_hat`. Với link, bot tra cứu thông tin rồi cho bạn xác nhận bản CC0 trùng tên. Bản thu có thể khác bản gốc. Khi có nhiều kết quả và tên không trùng chính xác, menu hiển thị tối đa 5 lựa chọn trong 25 giây. Các yêu cầu được xử lý theo thứ tự trong mỗi server.
+
+Bảng đang phát hiển thị nguồn, ảnh, album và thời lượng khi có dữ liệu, cùng 8 bài tiếp theo. **Pause**, **Resume** và **Skip** dùng quyền `/play`. **Skip** tắt lặp rồi chuyển bài. **Loop** và **Stop** dùng quyền của lệnh tương ứng. Mở lại bảng bằng `/queue` nếu các nút hết hạn sau 30 phút. Bot cần quyền nhúng liên kết (Embed Links).
 
 Người dùng ở phòng khác chỉ có thể xem hàng chờ. Bot tự rời phòng sau khoảng 60 giây hết bài hoặc không còn người nghe. Hàng chờ tối đa 100 bài, lưu riêng cho mỗi server trong RAM và mất khi bot khởi động lại.
 
@@ -110,7 +112,12 @@ Bot đọc danh mục [FreePD](https://github.com/0lhi/FreePD/tree/cf011c7016595
 
 Với một số từ khóa như Bach, Prelude, Fugue hoặc BWV, bot còn tìm qua [Openverse](https://api.openverse.org/v1/) trong bộ [Open Well-Tempered Clavier](https://commons.wikimedia.org/wiki/Category:Open_Well-Tempered_Clavier) của Kimiko Ishizaka. Khi Openverse giới hạn lượt gọi, hai nguồn chính vẫn hoạt động.
 
-Phạm vi tìm kiếm chỉ gồm các bộ nhạc CC0 đã chọn. Bài thương mại phổ biến có thể không có trong kết quả. Bot không nhận các URL tùy ý. Gợi ý tự động lấy từ hai danh mục chính.
+Link dùng oEmbed để lấy thông tin công khai. Âm thanh chỉ đến từ các bộ CC0 nêu trên. Không có bản khớp thì bot giữ nguyên bài đang phát. Không hỗ trợ playlist. Gợi ý tự động lấy từ hai danh mục chính.
+
+Tùy chọn trong `.env` trên máy chạy bot, khởi động lại sau khi đổi cấu hình:
+
+- `YOUTUBE_API_KEY` bật [YouTube Data API](https://developers.google.com/youtube/v3/docs/search/list) để tìm theo tên nếu danh mục không có kết quả. Chỉ tìm metadata, có sử dụng hạn mức API.
+- `SPOTIFY_CLIENT_ID` và `SPOTIFY_CLIENT_SECRET` cho phép tra cứu [thông tin bài Spotify](https://developer.spotify.com/documentation/web-api/reference/get-track) gồm nghệ sĩ, album và thời lượng. Nếu thiếu cấu hình, bot dùng oEmbed với ít trường hơn. Không đưa các khóa này vào Git.
 
 ## Kiểm tra lỗi
 
