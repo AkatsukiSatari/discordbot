@@ -12,6 +12,7 @@ from music.player import Player, safe
 from music.search import MusicError, NoRecording, Search, Track, normalize
 
 log = logging.getLogger(__name__)
+EMPTY_TIMEOUT = 5 * 60
 PROVIDERS = [
     app_commands.Choice(name="Tự động", value="auto"),
     app_commands.Choice(name="Thư viện server", value="library"),
@@ -71,6 +72,8 @@ class Session:
     def __init__(self):
         self.text_channel = None
         self.room = None
+        self.empty_since = None
+        self.playback_id = 0
         self.player = Player(self.notify, changed=self.changed)
         self.panel = self.controls = None
         self.show_cover = self.can_attach = True
@@ -163,12 +166,25 @@ class Session:
             raise MusicError("Bạn cần ở cùng phòng thoại với bot.")
         return channel
 
-    def clear(self):
+    def room_expired(self, room, now):
+        if self.room is None or self.room.id != room.id:
+            self.empty_since = None
+        self.room = room
+        members = room.members
+        # Unknown voice states can belong to humans while Discord rebuilds its cache.
+        if any(not m.bot for m in members) or len(members) < len(room.voice_states):
+            self.empty_since = None
+        elif self.empty_since is None:
+            self.empty_since = now
+        return self.empty_since is not None and now - self.empty_since >= EMPTY_TIMEOUT
+
+    def clear(self, *, keep_voice=False):
         # Invalidate queued requests, including a late response after /stop.
+        self.playback_id += 1
         self.pending.clear()
         if self.picker:
             self.picker.stop()
-        self.player.reset()
+        self.player.reset(keep_voice=keep_voice)
         self.show_cover = True
         self.show_next = False
         if self.controls:
@@ -183,7 +199,9 @@ class Session:
                 except discord.HTTPException:
                     pass
             asyncio.create_task(close())
-        self.room = None
+        if not keep_voice:
+            self.room = None
+            self.empty_since = None
         self.text_channel = None
 
     async def disconnect(self, guild):
@@ -197,6 +215,7 @@ class Session:
         if len(self.pending) >= 10:
             raise MusicError("Đang xử lý nhiều yêu cầu. Hãy thử lại sau.")
         self.room = channel
+        self.empty_since = None
         ticket = object()
         self.pending.add(ticket)
 
@@ -217,7 +236,6 @@ class Session:
             voice = interaction.guild.voice_client
             if not voice:
                 voice = await room.connect(timeout=15, self_deaf=True)
-                self.player.idle_since = time.monotonic()
             ensure_active()
             self.player.voice = voice
             checked_room()
@@ -265,8 +283,6 @@ class Session:
                 return None
         finally:
             self.pending.discard(ticket)
-            if not enqueue and not self.player.current and self.player.voice:
-                self.player.idle_since = time.monotonic()
             if not self.pending and not interaction.guild.voice_client:
                 self.room = None
 
@@ -389,7 +405,7 @@ class Music(commands.Cog):
         await interaction.response.send_message("🔂 Đã bật lặp bài hiện tại." if enabled else "Đã tắt lặp.")
         await session.refresh()
 
-    @app_commands.command(name="stop", description="Dừng nhạc, xóa hàng chờ và rời phòng thoại")
+    @app_commands.command(name="stop", description="Dừng nhạc và xóa hàng chờ, vẫn ở lại phòng thoại")
     @app_commands.guild_only()
     async def stop(self, interaction: discord.Interaction):
         session = self.session(interaction)
@@ -398,9 +414,9 @@ class Music(commands.Cog):
         except MusicError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
             return
-        await interaction.response.defer(thinking=True)
-        await session.disconnect(interaction.guild)
-        await interaction.edit_original_response(content="Đã dừng nhạc, xóa hàng chờ và rời phòng.")
+        session.clear(keep_voice=True)
+        await interaction.response.send_message(
+            "Đã dừng nhạc và xóa hàng chờ. Bot chỉ tự rời khi phòng không có người trong 5 phút liên tục.")
 
     @commands.Cog.listener()
     async def on_guild_remove(self, guild):
@@ -411,15 +427,29 @@ class Music(commands.Cog):
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):
         session = self.sessions.get(member.guild.id)
-        if session and member.id == self.bot.user.id and before.channel and not after.channel:
-            if session.player.voice and not member.guild.me.voice:
+        if not session or before.channel == after.channel:
+            return
+        if member.id == self.bot.user.id:
+            session.empty_since = None
+            if after.channel:
+                session.room_expired(after.channel, time.monotonic())
+            elif session.player.voice and not member.guild.me.voice:
                 session.clear()
+            return
+        voice = member.guild.voice_client
+        if not voice or member.bot:
+            return
+        # Even a brief return between polling ticks breaks the empty interval.
+        if after.channel == voice.channel:
+            session.empty_since = None
+        elif before.channel == voice.channel:
+            session.room_expired(voice.channel, time.monotonic())
 
-    @tasks.loop(seconds=5)
+    @tasks.loop(seconds=1)
     async def check_idle(self):
         for guild_id, session in list(self.sessions.items()):
             guild = self.bot.get_guild(guild_id)
-            if not guild or session.pending or session.connection.locked():
+            if not guild or session.connection.locked():
                 continue
             voice = guild.voice_client
             if not voice:
@@ -427,8 +457,7 @@ class Music(commands.Cog):
                     session.clear()
                 continue
             try:
-                empty = not any(not member.bot for member in voice.channel.members)
-                if session.player.expired(empty, time.monotonic()):
+                if voice.is_connected() and session.room_expired(voice.channel, time.monotonic()):
                     await session.disconnect(guild)
             except Exception:
                 log.exception("Lỗi kiểm tra phòng thoại %s", guild_id)

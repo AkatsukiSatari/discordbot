@@ -208,5 +208,5 @@ class MusicPanelTests(unittest.IsolatedAsyncioTestCase):
         i.client.store.rule.return_value = set()
         self.assertFalse(await view.interaction_check(i))
         i.client.store.rule.return_value = None
-        s.clear()
+        s.clear(keep_voice=True)
         self.assertFalse(await view.interaction_check(i))

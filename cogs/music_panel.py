@@ -30,12 +30,12 @@ class PrivateMenu(ui.View):
     def __init__(self, session, owner):
         super().__init__(timeout=180)
         self.session = session
-        self.voice = session.player.voice
+        self.playback_id = session.playback_id
         self.owner = owner
 
     async def interaction_check(self, i):
         try:
-            if self.owner != i.user.id or self.session.player.voice is not self.voice:
+            if self.owner != i.user.id or self.session.playback_id != self.playback_id:
                 raise MusicError("Menu không còn khả dụng. Hãy mở lại từ bảng nhạc.")
             check(self.session, i, self.permission)
             return True
@@ -123,7 +123,7 @@ class Playlists(PrivateMenu):
         else:
             tracks = [t for t in await search.catalogue()
                       if t.artist.startswith("FreePD") == (key == "freepd")]
-        if not tracks or self.voice is not self.session.player.voice:
+        if not tracks or self.playback_id != self.session.playback_id:
             await i.followup.send("Danh sách đang trống hoặc phiên phát đã kết thúc.", ephemeral=True)
             return
         view = TrackList(self.session, self.owner, tracks, title, enqueue=True)
@@ -134,13 +134,13 @@ class Playlists(PrivateMenu):
 class Browse(ui.Modal):
     def __init__(self, session, owner):
         super().__init__(title="Tìm bài để thêm vào hàng chờ", timeout=180)
-        self.owner, self.session, self.voice = owner, session, session.player.voice
+        self.owner, self.session, self.playback_id = owner, session, session.playback_id
         self.query = ui.TextInput(placeholder="Tên bài, link YouTube hoặc Spotify", max_length=512)
         self.add_item(ui.Label(text="Tên hoặc liên kết", component=self.query))
 
     async def on_submit(self, i):
         try:
-            if self.owner != i.user.id or self.session.player.voice is not self.voice:
+            if self.owner != i.user.id or self.session.playback_id != self.playback_id:
                 raise MusicError("Phiên phát đã thay đổi. Mở lại /queue.")
             check(self.session, i, "queue")
         except MusicError as exc:
@@ -240,7 +240,7 @@ class Controls(ui.LayoutView):
             discord.SelectOption(label="Tắt lặp" if p.looping else "Lặp bài hiện tại", value="loop", emoji="🔂"),
             discord.SelectOption(label="Phát lại từ đầu", value="replay", emoji="🔄"),
             discord.SelectOption(label="Chi tiết bài đang phát", value="details", emoji="🎵"),
-            discord.SelectOption(label="Dừng, xóa hàng chờ và rời phòng", value="stop", emoji="⏹️"),
+            discord.SelectOption(label="Dừng và xóa hàng chờ, giữ kết nối", value="stop", emoji="⏹️"),
         ])
         self.options.callback = self.select_option
         box.add_item(ui.ActionRow(self.options))
@@ -297,8 +297,8 @@ class Controls(ui.LayoutView):
                 await i.response.send_message(embed=music_card(p), ephemeral=True)
                 return
             if action == "stop":
+                s.clear(keep_voice=True)
                 await i.response.defer()
-                await s.disconnect(i.guild)
                 return
             if action == "skip":
                 p.skip()  # Player.changed refreshes the panel after advancing.

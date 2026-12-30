@@ -33,13 +33,13 @@ Bot chào thành viên mới bằng tiếng Việt và phát nhạc trong phòng
 | `/queue <ten_bai_hat>` | Tìm bài trực tuyến, thêm vào cuối hàng chờ và báo vị trí. Nếu chưa phát nhạc thì bắt đầu phát luôn. |
 | `/queue` | Hiển thị bài đang phát, trạng thái lặp và danh sách chờ theo thứ tự. |
 | `/loop` | Bật hoặc tắt lặp bài hiện tại. Khi tắt, bài phát hết rồi mới chuyển sang bài kế tiếp. Nếu chưa có bài, báo cho người dùng. |
-| `/stop` | Dừng ngay, hủy yêu cầu đang xử lý, tắt lặp, xóa hàng chờ và rời phòng. |
+| `/stop` | Dừng ngay, hủy yêu cầu đang xử lý, tắt lặp và xóa hàng chờ. Bot giữ kết nối voice. |
 
 Các quy ước đề xuất cho bản đầu tiên
 
 - Khi đang phát, `/play` chỉ thay bài hiện tại sau khi tìm được bài mới hợp lệ. Tắt lặp và giữ nguyên hàng chờ. Nếu tìm thất bại, bài cũ tiếp tục phát.
 - Ai cũng có thể xem hàng chờ. Người điều khiển nhạc phải ở trong phòng thoại của bot. Nếu bot chưa kết nối, người gọi phải ở trong một phòng thoại.
-- Mỗi server có một phiên phát độc lập. Khi hết nhạc hoặc không còn người nghe trong 60 giây, bot tự rời phòng và giải phóng phiên. Hàng chờ lưu trong RAM nên sẽ mất khi bot khởi động lại.
+- Mỗi server có một phiên phát độc lập. Bot tự rời phòng và giải phóng phiên sau 5 phút liên tục không có người trong phòng, kể cả khi đang phát nhạc. Các bot khác không được tính là người nghe. Hàng chờ lưu trong RAM nên sẽ mất khi bot khởi động lại.
 
 ## 2. Tìm nhạc trực tuyến
 
@@ -75,7 +75,8 @@ Mỗi server có một tác vụ điều phối phát nhạc. Dùng khóa bất 
 
 - [ ] Phát A, thêm B rồi C. Khi A kết thúc, bot tự phát B rồi C.
 - [ ] Bật lặp khi A đang phát. A lặp lại và B vẫn chờ. Tắt lặp, bot chuyển sang B khi A kết thúc.
-- [ ] Dùng `/stop` khi đang lặp hoặc khi đang tìm bài. Bot rời phòng và không tự phát lại khi yêu cầu cũ trả kết quả.
+- [ ] Dùng `/stop` khi đang lặp hoặc khi đang tìm bài. Bot ở lại phòng và không tự phát lại khi yêu cầu cũ trả kết quả.
+- [ ] Rời phòng rồi quay lại trước 5 phút. Bot chỉ tự rời sau khi phòng trống đủ 5 phút liên tục tính từ lần rời cuối cùng.
 - [ ] Dùng `/play` với tên không tìm thấy khi A đang phát. A và hàng chờ không bị ảnh hưởng.
 - [ ] Hai người thêm bài gần như đồng thời. Hàng chờ giữ thứ tự nhận lệnh kể cả khi truy vấn thứ hai hoàn thành trước.
 - [ ] Thử người gọi chưa vào phòng, người ở phòng khác, bot thiếu quyền nói, nguồn nhạc hết thời gian chờ và mất kết nối.

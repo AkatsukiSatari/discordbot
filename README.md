@@ -95,11 +95,11 @@ Với bình chọn cũ chưa được lưu, dán liên kết hoặc chỉ địn
 | Lệnh | Bot sẽ làm gì |
 | --- | --- |
 | `/upload tep:<tệp âm thanh> ten_bai_hat:Tên bài nghe_si:Nghệ sĩ` | Thêm bản thu vào thư viện server. Chỉ người tải lên thấy xác nhận. |
-| `/play ten_bai_hat:Attic Secrets` | Bot vào phòng voice của bạn trước khi tìm bài. Nếu không tìm thấy, bot tiếp tục bài đang phát hoặc chờ khoảng 60 giây để bạn thử lại. Khi phát bài mới, bot tắt lặp và giữ hàng chờ. |
+| `/play ten_bai_hat:Attic Secrets` | Bot vào phòng voice của bạn trước khi tìm bài. Nếu không tìm thấy, bot tiếp tục bài đang phát hoặc ở lại chờ bạn thử lại. Khi phát bài mới, bot tắt lặp và giữ hàng chờ. |
 | `/queue ten_bai_hat:Aria` | Thêm vào cuối danh sách. Nếu chưa phát, bot bắt đầu ngay. |
 | `/queue` | Xem bài hiện tại, trạng thái lặp và hàng chờ. |
 | `/loop` | Bật lặp bài đang phát. Gọi lại để tắt, bot chuyển bài khi bài hiện tại kết thúc. |
-| `/stop` | Dừng, hủy các yêu cầu đang chờ, xóa danh sách, tắt lặp và rời phòng. |
+| `/stop` | Dừng nhạc, hủy yêu cầu đang xử lý, xóa hàng chờ và tắt lặp. Bot vẫn ở lại phòng thoại. |
 
 Trong `/play` và `/queue`, nhập tên hoặc dán link video YouTube, YouTube Music, youtu.be hoặc link bài hát open.spotify.com/track vào ô `ten_bai_hat`. Ô `nguon` dùng khi tìm theo tên.
 
@@ -122,7 +122,7 @@ Bảng hiển thị số thứ tự trong phiên, người yêu cầu, ảnh bì
 | ⏸️ / ▶️ | Tạm dừng hoặc phát tiếp. |
 | ⏭️ | Bỏ qua bài hiện tại, tắt lặp và phát bài kế tiếp nếu có. |
 | 📋 | Xem riêng danh sách chờ, mỗi trang 10 bài. |
-| **Player options** | Bật/tắt lặp, phát lại từ đầu, xem chi tiết hoặc dừng và rời phòng. |
+| **Player options** | Bật/tắt lặp, phát lại từ đầu, xem chi tiết hoặc dừng như `/stop`. |
 | **Playlists** | Chọn một bài từ lịch sử phiên (tối đa 50 bài), thư viện server, FreePD hoặc Open Goldberg để thêm vào hàng chờ. |
 | **Browse** | Tìm bài theo tên hoặc liên kết để thêm vào hàng chờ. |
 | **Player** | Mở liên kết tra cứu hoặc trang nguồn. Với bài nội bộ không có liên kết, mở bảng chi tiết. |
@@ -130,7 +130,9 @@ Bảng hiển thị số thứ tự trong phiên, người yêu cầu, ảnh bì
 
 Trộn, xem và thêm bài dùng quyền `/queue`. Điều khiển phát, phát lại và cài đặt dùng quyền `/play`. Lặp và dừng dùng quyền `/loop` và `/stop`.
 
-Người dùng ở phòng khác chỉ có thể xem hàng chờ. Bot tự rời phòng sau khoảng 60 giây hết bài hoặc không còn người nghe. Hàng chờ tối đa 100 bài, lưu riêng cho mỗi server trong RAM và mất khi bot khởi động lại.
+Bot ở lại phòng kể cả khi hết nhạc hoặc sau `/stop`. Khi người cuối cùng rời phòng, bot bắt đầu đếm **5 phút**. Nếu có người quay lại, bot hủy bộ đếm. Lần sau phòng trống, bot đếm lại từ đầu. Các bot khác không được tính là người nghe.
+
+Người dùng ở phòng khác chỉ có thể xem hàng chờ. Hàng chờ tối đa 100 bài, lưu riêng cho mỗi server trong RAM và mất khi bot khởi động lại.
 
 ## Thư viện riêng của server
 

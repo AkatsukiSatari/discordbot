@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
-from cogs.music import Session, reference_card
+from cogs.music import Music, Session, reference_card
 from cogs.music_panel import Controls, music_card
 from cogs.welcome import Welcome
 from main import MusicBot
@@ -118,15 +118,6 @@ class PlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.voice.started, [A, A, B])
         self.assertFalse(p.looping)
 
-    async def test_idle_and_empty(self):
-        p = self.player
-        self.assertTrue(p.expired(False, p.idle_since + 60))
-        p.submit(A, False)
-        self.assertFalse(p.expired(True, 10))
-        self.assertFalse(p.expired(False, 55))
-        self.assertFalse(p.expired(True, 63))
-        self.assertTrue(p.expired(True, 123))
-
     async def test_skip_paused_loop_and_late_callback(self):
         p = self.player
         for t in (A, B, C):
@@ -175,6 +166,95 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def request(self, q, enqueue=True):
         return await self.session.request(self.interaction, q, enqueue, self.search)
 
+    def test_empty_timer_resets_on_room_change_or_unknown_member(self):
+        room = SimpleNamespace(id=1, members=[SimpleNamespace(bot=True)], voice_states={1: None})
+        self.assertFalse(self.session.room_expired(room, 0))
+        other = SimpleNamespace(id=2, members=room.members, voice_states={1: None})
+        self.assertFalse(self.session.room_expired(other, 300))
+        other.voice_states[2] = None
+        self.assertFalse(self.session.room_expired(other, 600))
+        del other.voice_states[2]
+        self.assertFalse(self.session.room_expired(other, 601))
+        self.assertTrue(self.session.room_expired(other, 901))
+
+    def setup_voice_events(self):
+        bot = MagicMock()
+        bot.user.id = 77
+        bot.user.bot = True
+        self.guild.id = 10
+        bot.get_guild.return_value = self.guild
+        music = Music(bot, self.search)
+        music.sessions[10] = self.session
+        self.user.guild = self.guild
+        self.user.bot = False
+        self.room.members = [bot.user, self.user]
+        return music
+
+    async def test_auto_leave_while_looping_only_after_last_person_leaves(self):
+        music = self.setup_voice_events()
+        await self.request("A", False)
+        await self.request("B")
+        self.session.player.toggle()
+        other = SimpleNamespace(id=2, guild=self.guild, bot=False)
+        here, gone = SimpleNamespace(channel=self.room), SimpleNamespace(channel=None)
+        with patch("cogs.music.time") as clock:
+            clock.monotonic.return_value = 0
+            await music.on_voice_state_update(other, here, gone)
+            clock.monotonic.return_value = 600
+            await music.check_idle()
+            self.assertTrue(self.voice.connected)
+            self.room.members.remove(self.user)
+            await music.on_voice_state_update(self.user, here, gone)
+            clock.monotonic.return_value = 899
+            await music.check_idle()
+            self.assertTrue(self.session.player.looping)
+            clock.monotonic.return_value = 900
+            await music.check_idle()
+            await asyncio.sleep(0)
+            self.assertFalse(self.voice.connected)
+            self.assertFalse(self.session.player.looping or self.session.player.queue)
+            self.assertEqual(self.voice.started, [A])
+
+    async def test_stop_stays_until_five_continuous_empty_minutes(self):
+        music = self.setup_voice_events()
+        self.interaction.response = SimpleNamespace(send_message=AsyncMock())
+        await self.request("A", False)
+        await self.request("B")
+        p = self.session.player
+        p.toggle()
+        await music.stop.callback(music, self.interaction)
+        await asyncio.sleep(0)
+        self.assertIs(p.voice, self.voice)
+        self.assertTrue(self.voice.connected)
+        self.assertFalse(p.current or p.queue or p.looping or self.voice.after)
+        here, gone = SimpleNamespace(channel=self.room), SimpleNamespace(channel=None)
+        with patch("cogs.music.time") as clock:
+            clock.monotonic.return_value = 0
+            await music.check_idle()
+            clock.monotonic.return_value = 3600
+            await music.check_idle()
+            self.assertTrue(self.voice.connected)
+            await self.request("C", False)
+            self.assertEqual(self.voice.started, [A, C])
+            await self.voice.end()
+            self.room.members = [music.bot.user, SimpleNamespace(bot=True)]
+            await music.on_voice_state_update(self.user, here, gone)
+            clock.monotonic.return_value = 3899
+            await music.check_idle()
+            self.assertTrue(self.voice.connected)
+            # Return and leave between two checks, restarting the entire countdown.
+            self.room.members.append(self.user)
+            await music.on_voice_state_update(self.user, gone, here)
+            self.room.members.pop()
+            await music.on_voice_state_update(self.user, here, gone)
+            clock.monotonic.return_value = 4198.99
+            await music.check_idle()
+            self.assertTrue(self.voice.connected)
+            clock.monotonic.return_value = 4199
+            await music.check_idle()
+            self.assertFalse(self.voice.connected)
+            self.assertIsNone(p.voice)
+
     async def test_denied(self):
         self.room.permissions_for.return_value = discord.Permissions.none()
         with self.assertRaisesRegex(MusicError, "Speak"):
@@ -222,7 +302,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertEqual(s.panel.edit.call_args.kwargs["view"].track.title, "B")
         await s.controls.options.callback(i)
-        self.assertFalse(self.voice.connected)
+        self.assertTrue(self.voice.connected)
+        self.assertIs(s.player.voice, self.voice)
+        self.assertFalse(s.player.current or s.player.queue)
         self.assertIsNone(s.controls)
 
     async def test_connect(self):
@@ -248,8 +330,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             await self.request("Missing", False)
         p = self.session.player
         self.assertTrue(self.voice.connected)
-        self.assertFalse(p.expired(False, p.idle_since + 59))
-        self.assertTrue(p.expired(False, p.idle_since + 60))
+        self.room.members = [SimpleNamespace(bot=False)]
+        self.assertFalse(self.session.room_expired(self.room, 0))
+        self.assertFalse(self.session.room_expired(self.room, 600))
         self.search.find.side_effect = None
         self.search.find.return_value = [A]
         await self.request("A", False)
@@ -321,7 +404,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.search.find.side_effect = slow
         pending = asyncio.create_task(self.request("A", False))
         await asyncio.sleep(0)
-        await self.session.disconnect(self.guild)
+        self.session.clear(keep_voice=True)
+        self.assertTrue(self.voice.connected)
         gate.set()
         with self.assertRaisesRegex(MusicError, "hủy"):
             await pending
@@ -333,7 +417,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(self.request("test"))
         await asyncio.sleep(0)
         self.assertIsNotNone(self.session.picker)
-        await self.session.disconnect(self.guild)
+        self.session.clear(keep_voice=True)
+        self.assertTrue(self.voice.connected)
         with self.assertRaisesRegex(MusicError, "hủy"):
             await task
         self.assertFalse(self.voice.started)

@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import random
-import time
 from collections import deque
 from collections.abc import Callable
 
@@ -64,8 +63,6 @@ class Player:
         self.position = 0
         self.looping = False
         self.voice: discord.VoiceClient | None = None
-        self.idle_since = time.monotonic()
-        self.empty_since: float | None = None
         self._generation = 0
         self._retry = False
 
@@ -89,7 +86,6 @@ class Player:
             audio.cleanup()
             self.current = None
             self.looping = False
-            self.idle_since = time.monotonic()
             raise
         self.current = track
         self._retry = retry
@@ -182,30 +178,20 @@ class Player:
             else:
                 self.notify(now_playing(track))
             return
-        self.idle_since = time.monotonic()
         if self.changed:
             self.changed()
 
-    def reset(self):
+    def reset(self, *, keep_voice=False):
         self._generation += 1
         self.queue.clear()
         self.history.clear()
         self.position = 0
         self.current = None
         self.looping = False
-        self.empty_since = None
-        self.idle_since = time.monotonic()
         if self.voice:
             self.voice.stop()
-            self.voice = None
-
-    def expired(self, empty: bool, now: float) -> bool:
-        if not empty:
-            self.empty_since = None
-        elif self.empty_since is None:
-            self.empty_since = now
-        return ((self.empty_since is not None and now - self.empty_since >= 60)
-                or (not self.current and now - self.idle_since >= 60))
+            if not keep_voice:
+                self.voice = None
 
     def summary(self) -> str:
         if not self.current:
