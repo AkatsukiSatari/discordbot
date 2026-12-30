@@ -6,7 +6,10 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, replace
+from difflib import get_close_matches
 from html import unescape
+from itertools import zip_longest
+from pathlib import Path
 from urllib.parse import quote, parse_qs, urlsplit
 
 import aiohttp
@@ -32,9 +35,11 @@ class Reference:
 
 
 class NoRecording(MusicError):
-    def __init__(self, ref):
+    def __init__(self, ref, alternatives=()):
         self.reference = ref
-        super().__init__("Đã tra cứu được bài hát nhưng chưa có bản CC0 khớp tên để phát.")
+        self.alternatives = alternatives
+        super().__init__("Đã tìm thấy thông tin, nhưng chưa có bản phát phù hợp. "
+                         "Dùng `/upload` để thêm tệp bạn được phép chia sẻ trong server.")
 
 
 @dataclass(frozen=True)
@@ -47,6 +52,7 @@ class Track:
     duration: str = ""
     cover: str = ""
     reference: Reference | None = None
+    local_path: Path | None = None
 
 
 def media_link(query):
@@ -77,17 +83,23 @@ def media_link(query):
     raise MusicError("Hãy gửi link một video YouTube hoặc một bài Spotify, không gửi playlist.")
 
 
+def clean_title(title):
+    return re.sub(r"\s*[\[(](?:official|lyrics?|audio|music video|visualizer)[^\])]*[\])]", "", title,
+                  flags=re.I).strip()
+
+
 def match_reference(ref, tracks):
-    # Prefer exact titles, removing common video labels and artist prefixes.
-    clean = re.sub(r"\s*[\[(](?:official|lyrics?|audio|music video|visualizer)[^\])]*[\])]", "", ref.title, flags=re.I)
+    clean = clean_title(ref.title)
     keys = [normalize(clean)] + [normalize(p) for p in re.split(r"\s+[-–—|]\s+", clean)]
     hits = []
     for key in dict.fromkeys(keys):
         if not key:
             continue
         for track in tracks:
-            if normalize(track.title) == key and track not in hits:
+            if normalize(clean_title(track.title)) == key and track not in hits:
                 hits.append(track)
+    if ref.author:
+        hits.sort(key=lambda t: normalize(t.artist) != normalize(ref.author))
     return [replace(t, reference=ref) for t in hits[:5]]
 
 
@@ -147,7 +159,7 @@ def rank(query: str, tracks: list[Track]) -> list[Track]:
     hits = []
     for track in tracks:
         title = normalize(track.title)
-        full = title + " " + normalize(track.artist)
+        full = title + " " + normalize(track.artist) + " " + normalize(track.album)
         if not words.issubset(full.split()) and (" " + key) not in (" " + title):
             continue
         score = (title == key, title.startswith(key), key in title,
@@ -157,42 +169,75 @@ def rank(query: str, tracks: list[Track]) -> list[Track]:
     return [track for _, track in hits[:5]]
 
 
+def similar(query, tracks):
+    key = normalize(query)
+    if not 5 <= len(key) <= 120:
+        return []
+    titles = {normalize(t.title): t for t in reversed(tracks)}
+    names = get_close_matches(key, titles, n=5, cutoff=0.84)
+    return [titles[name] for name in names]
+
+
 class Search:
-    def __init__(self, http: aiohttp.ClientSession):
+    def __init__(self, http: aiohttp.ClientSession, library=None):
         self.http = http
+        self.library = library
         self.cache = {}
         self.lock = asyncio.Lock()
         self.retry_at = 0.0
         self.spotify_token = None
         self.spotify_expiry = 0
 
-    async def spotify_track(self, link, client, secret):
+    async def spotify_api(self, path, params=None):
+        client, secret = os.getenv("SPOTIFY_CLIENT_ID"), os.getenv("SPOTIFY_CLIENT_SECRET")
+        if not client or not secret:
+            raise MusicError("Chưa cấu hình tìm theo tên trên Spotify. Hãy dán link bài hát.")
         if time.monotonic() >= self.spotify_expiry:
             async with self.http.post("https://accounts.spotify.com/api/token",
-                                      auth=aiohttp.BasicAuth(client, secret),
+                                      headers={"Authorization": aiohttp.encode_basic_auth(client, secret)},
                                       data={"grant_type": "client_credentials"},
                                       allow_redirects=False) as response:
                 response.raise_for_status()
                 data = await response.json()
                 self.spotify_token = data["access_token"]
                 self.spotify_expiry = time.monotonic() + int(data["expires_in"]) - 60
-        async with self.http.get("https://api.spotify.com/v1/tracks/" + link.rsplit("/", 1)[1],
+        async with self.http.get("https://api.spotify.com/v1/" + path, params=params,
                                  headers={"Authorization": "Bearer " + self.spotify_token},
                                  allow_redirects=False) as response:
+            if response.status == 401:
+                self.spotify_expiry = 0
             response.raise_for_status()
-            data = await response.json()
+            return await response.json()
+
+    @staticmethod
+    def spotify_ref(link, data):
         minutes, seconds = divmod(data["duration_ms"] // 1000, 60)
         album = data["album"]
         images = album.get("images") or []
         return Reference(link, data["name"], ", ".join(a["name"] for a in data["artists"]),
                          album["name"], f"{minutes}:{seconds:02d}", images[0]["url"] if images else "")
 
+    async def spotify_titles(self, query):
+        if not (os.getenv("SPOTIFY_CLIENT_ID") and os.getenv("SPOTIFY_CLIENT_SECRET")):
+            return []
+        try:
+            data = await self.spotify_api("search", {"q": query, "type": "track", "limit": 5, "market": "VN"})
+            return [self.spotify_ref("https://open.spotify.com/track/" + t["id"], t)
+                    for t in data["tracks"]["items"] if t and re.fullmatch(r"[a-zA-Z0-9]{22}", t["id"])]
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+            raise MusicError("Spotify chưa phản hồi. Hãy thử lại hoặc dán link bài hát.") from None
+
     async def metadata(self, link):
         spotify = link.startswith("https://open.spotify.com/")
+        if not spotify and os.getenv("YOUTUBE_API_KEY"):
+            details = await self.youtube_details([link[-11:]])
+            if details:
+                return details[0]
         client, secret = os.getenv("SPOTIFY_CLIENT_ID"), os.getenv("SPOTIFY_CLIENT_SECRET")
         if spotify and client and secret:
             try:
-                return await self.spotify_track(link, client, secret)
+                data = await self.spotify_api("tracks/" + link.rsplit("/", 1)[1])
+                return self.spotify_ref(link, data)
             except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
                 log.warning("Spotify Web API chưa sẵn sàng, thử oEmbed.")
         endpoint = "https://open.spotify.com/oembed" if spotify else "https://www.youtube.com/oembed"
@@ -209,6 +254,31 @@ class Search:
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
             raise MusicError("Không đọc được thông tin bài. Hãy kiểm tra link công khai hoặc nhập tên bài.") from None
 
+    async def youtube_details(self, ids):
+        if not ids:
+            return []
+        try:
+            async with self.http.get("https://www.googleapis.com/youtube/v3/videos",
+                                     params={"part": "snippet,contentDetails", "id": ",".join(ids)},
+                                     headers={"X-Goog-Api-Key": os.environ["YOUTUBE_API_KEY"]},
+                                     allow_redirects=False) as response:
+                response.raise_for_status()
+                items = (await response.json())["items"]
+            refs = {}
+            for item in items:
+                video, snippet = item["id"], item["snippet"]
+                duration = ""
+                match = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", item["contentDetails"]["duration"])
+                if match:
+                    h, m, s = (int(n or 0) for n in match.groups())
+                    duration = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+                refs[video] = Reference("https://www.youtube.com/watch?v=" + video, snippet["title"],
+                                        snippet["channelTitle"], duration=duration,
+                                        cover=f"https://i.ytimg.com/vi/{video}/hqdefault.jpg")
+            return [refs[video] for video in ids if video in refs]
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+            return []
+
     async def youtube_titles(self, query):
         key = os.getenv("YOUTUBE_API_KEY")
         if not key:
@@ -221,10 +291,11 @@ class Search:
                                      allow_redirects=False) as response:
                 response.raise_for_status()
                 data = await response.json()
-            return [Reference("https://www.youtube.com/watch?v=" + item["id"]["videoId"],
+            refs = [Reference("https://www.youtube.com/watch?v=" + item["id"]["videoId"],
                               unescape(item["snippet"]["title"]), item["snippet"]["channelTitle"],
                               cover="https://i.ytimg.com/vi/" + item["id"]["videoId"] + "/hqdefault.jpg")
                     for item in data["items"] if re.fullmatch(r"[\w-]{11}", item["id"]["videoId"], re.ASCII)]
+            return await self.youtube_details([ref.link[-11:] for ref in refs]) or refs
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
             raise MusicError("Không tra cứu được YouTube. Thử dán link video hoặc kiểm tra hạn mức API.") from None
 
@@ -274,9 +345,18 @@ class Search:
                 tracks.extend(result)
         return tracks
 
-    async def suggest(self, query: str) -> list[Track]:
+    def local(self, guild):
+        return self.library.tracks(guild) if self.library and guild else []
+
+    async def suggest(self, query: str, guild=None, provider="auto") -> list[Track]:
         if "://" in query:
             return []
+        if provider in ("youtube", "spotify"):
+            return []  # Avoid remote searches on every keystroke.
+        local = self.local(guild)
+        hits = rank(query, local) if normalize(query) else local[:5]
+        if provider == "library" or hits:
+            return hits
         if not self.cache:
             try:
                 await asyncio.wait_for(self.catalogue(), timeout=1.8)
@@ -287,37 +367,76 @@ class Search:
             return tracks[:5]
         return rank(query, tracks)
 
-    async def find(self, query: str) -> list[Track]:
+    async def references(self, query, provider):
+        if provider == "youtube" and not os.getenv("YOUTUBE_API_KEY"):
+            raise MusicError("Chưa cấu hình tìm theo tên trên YouTube. Hãy dán link video vào /play hoặc /queue.")
+        if provider == "spotify" and not (os.getenv("SPOTIFY_CLIENT_ID") and os.getenv("SPOTIFY_CLIENT_SECRET")):
+            raise MusicError("Chưa cấu hình tìm theo tên trên Spotify. Hãy dán link bài hát vào /play hoặc /queue.")
+        sources = {"youtube": self.youtube_titles, "spotify": self.spotify_titles}
+        results = await asyncio.gather(*(lookup(query) for name, lookup in sources.items()
+                                         if provider in ("auto", name)), return_exceptions=True)
+        errors = [r for r in results if isinstance(r, Exception)]
+        groups = [r for r in results if isinstance(r, list)]
+        refs = list(dict.fromkeys(ref for row in zip_longest(*groups) for ref in row if ref is not None))
+        if not refs and errors:
+            raise errors[0]
+        return refs
+
+    async def find(self, query: str, guild=None, provider="auto") -> list[Track]:
         if not normalize(query):
             raise MusicError("Hãy nhập tên bài hát.")
         link = media_link(query)
+        local = self.local(guild)
         if link:
             ref = await self.metadata(link)
             query = ref.title
-        tracks = await self.catalogue()
+            hits = match_reference(ref, local)
+            if hits:
+                return hits
+        else:
+            query = clean_title(query) or query
+            if provider in ("auto", "library"):
+                hits = rank(query, local)
+                if hits:
+                    return hits
+        if provider == "library":
+            if not link and (hits := similar(query, local)):
+                return hits
+            raise MusicError("Thư viện server chưa có bản này. Dùng `/upload` để thêm tệp bạn có quyền phát.")
+
+        remote = provider in ("youtube", "spotify") and not link
+        refs = await self.references(query, provider) if remote else []
+        if remote and not refs:
+            raise MusicError("Dịch vụ tra cứu không tìm thấy bài nào. Thử tên khác hoặc dán link.")
+        tracks = local + await self.catalogue()
         if set(normalize(query).split()) & {"bach", "kimiko", "ishizaka", "bwv",
                                             "prelude", "fugue", "clavier"}:
             try:
                 tracks.extend(await self._openverse(query))
             except (aiohttp.ClientError, TimeoutError, ValueError, KeyError):
                 log.warning("Openverse chưa sẵn sàng.", exc_info=True)
-        if not tracks:
-            raise MusicError("Chưa kết nối được với nguồn nhạc. Hãy thử lại sau.")
         if link:
             matches = match_reference(ref, tracks)
             if not matches:
                 raise NoRecording(ref)
             return matches
-        hits = rank(query, tracks)
-        if not hits:
-            seen = set()
-            for ref in await self.youtube_titles(query):
-                for track in match_reference(ref, tracks):
-                    if track.url not in seen:
-                        hits.append(track)
-                        seen.add(track.url)
-            hits = hits[:5]
-        if not hits:
-            raise MusicError("Không tìm thấy bản CC0 phù hợp trong các nguồn hiện có. "
-                             "Thử tên khác, chẳng hạn **Attic Secrets**.")
-        return hits
+        if not remote:
+            hits = rank(query, tracks) or similar(query, tracks)
+            if hits:
+                return hits
+            refs = await self.references(query, provider)
+        hits = {}
+        for ref in refs:
+            for track in match_reference(ref, tracks):
+                hits.setdefault(track.local_path or track.url, track)
+                if len(hits) == 5:
+                    return list(hits.values())
+        if hits:
+            return list(hits.values())
+        if refs:
+            raise NoRecording(refs[0], refs[1:5])
+        if not tracks:
+            raise MusicError("Chưa kết nối được với nguồn nhạc. Hãy thử lại sau.")
+        raise MusicError("Chưa có bản phù hợp trong thư viện server và danh mục CC0. "
+                         "Dán link YouTube hoặc Spotify để tra cứu thông tin, hoặc dùng `/upload` "
+                         "để thêm bản thu bạn có quyền phát.")

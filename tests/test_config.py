@@ -60,7 +60,8 @@ class FirstRunTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(bot.get_cog("Welcome"))
             self.assertTrue(bot.intents.voice_states)
             self.assertFalse(bot.intents.members)
-            self.assertEqual(len(bot.tree.get_commands()), 4)
+            self.assertEqual(len(bot.tree.get_commands()), 5)
+            self.assertIsNotNone(bot.tree.get_command("upload"))
             self.assertIsNotNone(bot.get_cog("Polls"))
 
     async def test_save_after_login_preserves_settings(self):

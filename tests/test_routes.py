@@ -43,6 +43,15 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
     def refreshed(self):
         return self.i.response.edit_message.call_args.kwargs["view"]
 
+    async def test_upload_access(self):
+        self.assertTrue(allowed(self.i, "upload"))
+        self.i.permissions = discord.Permissions.none()
+        self.assertFalse(allowed(self.i, "upload"))
+        self.db.set_rule(11, "upload", {"user:44"})
+        self.assertTrue(allowed(self.i, "upload"))
+        self.i.guild_id = 22
+        self.assertFalse(allowed(self.i, "upload"))
+
     async def test_menu_multi_member_role_remove_reset(self):
         i = self.i
         member = MagicMock(spec=discord.Member)
@@ -54,7 +63,8 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         reply = i.response.send_message.call_args.kwargs
         self.assertTrue(reply["ephemeral"])
         menu = reply["view"]
-        self.assertEqual(len(menu.choose.options), 7)
+        self.assertEqual(len(menu.choose.options), 8)
+        self.assertIn("upload", [option.value for option in menu.choose.options])
         self.assertIn("market", [option.value for option in menu.choose.options])
         self.assertEqual(menu.people.max_values, 25)
         self.assertTrue(menu.add.disabled and menu.remove.disabled)

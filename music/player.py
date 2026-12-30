@@ -17,12 +17,27 @@ class Stream(discord.FFmpegOpusAudio):
 
     def __init__(self, track: Track):
         self.frames = 0
+        source = track.url
+        options = "-nostdin -protocol_whitelist https,tls,tcp -rw_timeout 10000000 -tls_verify 1"
+        if track.local_path is not None:
+            if not track.local_path.is_file():
+                raise MusicError("Bản thu đã bị gỡ khỏi thư viện server.")
+            source = str(track.local_path)
+            options = "-nostdin -protocol_whitelist file -f ogg"
         super().__init__(
-            track.url, executable=get_ffmpeg_exe(),
-            before_options="-nostdin -protocol_whitelist https,tls,tcp "
-                           "-rw_timeout 10000000 -tls_verify 1",
+            source, executable=get_ffmpeg_exe(), before_options=options,
+            codec="opus" if track.local_path else None,
             options="-vn -loglevel error",
         )
+
+    def cleanup(self):
+        # discord.py 2.7 drops its stdout handle when FFmpeg already exited.
+        output = getattr(self, "_stdout", None)
+        try:
+            super().cleanup()
+        finally:
+            if output and not output.closed:
+                output.close()
 
     def read(self) -> bytes:
         data = super().read()
@@ -174,4 +189,5 @@ def safe(text: str) -> str:
 
 
 def now_playing(track: Track) -> str:
-    return f"🎵 Đang phát **{safe(track.title)}** · {safe(track.artist)} · [Nguồn]({track.page})"
+    source = "Thư viện server" if track.local_path else f"[Nguồn]({track.page})"
+    return f"🎵 Đang phát **{safe(track.title)}** · {safe(track.artist)} · {source}"

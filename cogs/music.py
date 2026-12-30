@@ -11,6 +11,17 @@ from music.player import Player, safe
 from music.search import MusicError, NoRecording, Search, Track, normalize
 
 log = logging.getLogger(__name__)
+PROVIDERS = [
+    app_commands.Choice(name="Tự động", value="auto"),
+    app_commands.Choice(name="Thư viện server", value="library"),
+    app_commands.Choice(name="YouTube • Tra cứu", value="youtube"),
+    app_commands.Choice(name="Spotify • Tra cứu", value="spotify"),
+]
+
+
+def track_details(track):
+    parts = ["Server" if track.local_path else "CC0", track.duration, track.artist, track.album]
+    return " · ".join(filter(None, parts))[:100]
 
 
 class PickSong(discord.ui.View):
@@ -20,7 +31,7 @@ class PickSong(discord.ui.View):
         self.selected = None
         menu = discord.ui.Select(
             placeholder="Chọn một bài trong 25 giây",
-            options=[discord.SelectOption(label=t.title[:100], description=" · ".join(filter(None, (t.duration, t.artist)))[:100],
+            options=[discord.SelectOption(label=t.title[:100], description=track_details(t),
                                           value=str(i)) for i, t in enumerate(tracks)],
         )
 
@@ -36,7 +47,7 @@ class PickSong(discord.ui.View):
         self.add_item(menu)
 
 
-def reference_card(ref):
+def reference_card(ref, alternatives=()):
     source = "Spotify" if "open.spotify.com/" in ref.link else "YouTube"
     card = discord.Embed(title=safe(ref.title), url=ref.link, colour=0x5865F2)
     card.set_author(name=f"Tra cứu trên {source}")
@@ -48,6 +59,10 @@ def reference_card(ref):
         card.add_field(name="Album", value=safe(ref.album))
     if ref.duration:
         card.add_field(name="Thời lượng", value=ref.duration)
+    for other in alternatives:
+        service = "Spotify" if "open.spotify.com/" in other.link else "YouTube"
+        detail = " · ".join(filter(None, (safe(other.author), other.duration)))
+        card.add_field(name=service, value=f"[{safe(other.title)}]({other.link})\n{detail}", inline=False)
     return card
 
 
@@ -56,7 +71,7 @@ def music_card(player):
     if not track:
         return discord.Embed(title="Đã hết nhạc", description="Dùng /play để chọn bài mới.", colour=0x5865F2)
     paused = player.voice.is_paused()
-    card = discord.Embed(title=track.title[:256], url=track.page,
+    card = discord.Embed(title=safe(track.title)[:256], url=track.page or None,
                          description=safe(track.artist), colour=0xF1B54A if paused else 0x28B58C)
     card.set_author(name="Ⅱ  TẠM DỪNG" if paused else "▶  ĐANG PHÁT")
     if track.cover:
@@ -75,7 +90,8 @@ def music_card(player):
         rows.append(f"… và {len(player.queue)-8} bài nữa")
     card.add_field(name=f"Hàng chờ · {len(player.queue)}", value="\n".join(rows) or "Thêm bài bằng /queue", inline=False)
     note = "Ảnh từ link tra cứu • " if not track.cover and track.reference and track.reference.cover else ""
-    card.set_footer(text=note + "Bản phát CC0 • Nhấn tên bài để xem nguồn • /queue để mở lại điều khiển")
+    source = "Thư viện server" if track.local_path else "Bản phát CC0 • Nhấn tên bài để xem nguồn"
+    card.set_footer(text=f"{note}{source} • /queue để mở lại điều khiển")
     return card
 
 
@@ -240,7 +256,7 @@ class Session:
             if guild.voice_client:
                 await guild.voice_client.disconnect(force=True)
 
-    async def request(self, interaction, query, enqueue, search):
+    async def request(self, interaction, query, enqueue, search, provider="auto"):
         channel = self.check(interaction)
         if len(self.pending) >= 10:
             raise MusicError("Đang xử lý nhiều yêu cầu. Hãy thử lại sau.")
@@ -256,14 +272,16 @@ class Session:
             # Serialize searches and choices to preserve the incoming command order.
             async with self.requests:
                 ensure_active()
-                hits = await search.find(query)
+                hits = await search.find(query, guild=interaction.guild_id, provider=provider)
                 ensure_active()
                 track = hits[0]
-                if track.reference or (len(hits) > 1 and normalize(track.title) != normalize(query)):
+                exact = normalize(query) in (normalize(track.title), normalize(track.title + " " + track.artist))
+                duplicates = sum(normalize(t.title) == normalize(track.title) for t in hits)
+                if track.reference or not exact or duplicates > 1:
                     picker = self.picker = PickSong(hits, interaction.user.id)
                     try:
-                        prompt = ("Chọn bản CC0 khớp tên. Bản thu có thể khác link gốc."
-                                  if track.reference else "Bạn muốn nghe bài nào?")
+                        prompt = ("Chọn bản có thể phát. Bản trùng tên có thể khác bản gốc."
+                                  if track.reference else "Đây có phải bài bạn muốn nghe? Chọn trong 25 giây.")
                         preview = reference_card(track.reference) if track.reference and all(
                             t.reference == track.reference for t in hits) else None
                         await interaction.edit_original_response(content=prompt, view=picker, embed=preview)
@@ -320,12 +338,12 @@ class Music(commands.Cog):
             self.sessions[guild_id] = Session()
         return self.sessions[guild_id]
 
-    async def request(self, interaction, query, enqueue):
+    async def request(self, interaction, query, enqueue, provider="auto"):
         await interaction.response.defer(thinking=True)
         embed = None
         try:
             session = self.session(interaction)
-            message = await session.request(interaction, query, enqueue, self.search)
+            message = await session.request(interaction, query, enqueue, self.search, provider)
             if message and session.panel:
                 await session.refresh()
             else:
@@ -333,7 +351,7 @@ class Music(commands.Cog):
                 return
         except NoRecording as exc:
             message = str(exc)
-            embed = reference_card(exc.reference)
+            embed = reference_card(exc.reference, exc.alternatives)
         except MusicError as exc:
             message = str(exc)
         except TimeoutError:
@@ -343,17 +361,44 @@ class Music(commands.Cog):
             message = "Không thể phát nhạc. Kiểm tra kết nối phòng thoại và FFmpeg."
         await interaction.edit_original_response(content=message, view=None, embed=embed)
 
-    @app_commands.command(name="play", description="Tìm bài trên Internet và phát ngay trong phòng thoại")
+    @app_commands.command(name="upload", description="Thêm bản thu bạn có quyền chia sẻ vào thư viện của server")
     @app_commands.guild_only()
-    @app_commands.describe(ten_bai_hat="Tên bài, link video YouTube hoặc bài Spotify để đối chiếu bản CC0")
-    async def play(self, interaction: discord.Interaction, ten_bai_hat: app_commands.Range[str, 1, 512]):
-        await self.request(interaction, ten_bai_hat, False)
+    @app_commands.describe(tep="Tệp âm thanh MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB",
+                           ten_bai_hat="Bỏ trống để lấy tên tệp", nghe_si="Tên nghệ sĩ", album="Tên album")
+    async def upload(self, interaction: discord.Interaction, tep: discord.Attachment,
+                     ten_bai_hat: app_commands.Range[str, 1, 100] | None = None,
+                     nghe_si: app_commands.Range[str, 1, 100] | None = None,
+                     album: app_commands.Range[str, 1, 100] | None = None):
+        await interaction.response.defer(thinking=True, ephemeral=True)
+        try:
+            song = await self.search.library.upload(interaction.guild_id, tep, ten_bai_hat, nghe_si, album)
+            message = (f"Đã thêm **{safe(song.title)}** · {safe(song.artist)} · {song.duration} "
+                       "vào thư viện server. Dùng `/play` hoặc `/queue` rồi chọn tên bài.")
+        except MusicError as exc:
+            message = str(exc)
+        except (discord.HTTPException, TimeoutError):
+            message = "Không tải được tệp đính kèm từ Discord. Hãy gửi lại tệp."
+        except Exception:
+            log.exception("Không thể nhập tệp âm thanh.")
+            message = "Không lưu được bản thu. Kiểm tra dung lượng và quyền ghi trên máy chạy bot."
+        await interaction.edit_original_response(content=message, allowed_mentions=discord.AllowedMentions.none())
+
+    @app_commands.command(name="play", description="Tìm và phát từ thư viện server hoặc danh mục CC0")
+    @app_commands.guild_only()
+    @app_commands.choices(nguon=PROVIDERS)
+    @app_commands.describe(ten_bai_hat="Tên bài, link video YouTube hoặc bài Spotify",
+                           nguon="Nguồn tìm theo tên. Tự động ưu tiên bản thu của server.")
+    async def play(self, interaction: discord.Interaction, ten_bai_hat: app_commands.Range[str, 1, 512],
+                   nguon: str = "auto"):
+        await self.request(interaction, ten_bai_hat, False, nguon)
 
     @app_commands.command(name="queue", description="Thêm bài vào cuối hàng chờ hoặc xem danh sách")
     @app_commands.guild_only()
-    @app_commands.describe(ten_bai_hat="Tên bài, link YouTube hoặc Spotify. Bỏ trống để xem hàng chờ")
+    @app_commands.choices(nguon=PROVIDERS)
+    @app_commands.describe(ten_bai_hat="Tên bài, link YouTube hoặc Spotify. Bỏ trống để xem hàng chờ",
+                           nguon="Nguồn tìm theo tên. Tự động ưu tiên bản thu của server.")
     async def queue(self, interaction: discord.Interaction,
-                    ten_bai_hat: app_commands.Range[str, 1, 512] | None = None):
+                    ten_bai_hat: app_commands.Range[str, 1, 512] | None = None, nguon: str = "auto"):
         if ten_bai_hat is None:
             session = self.session(interaction)
             try:
@@ -367,13 +412,13 @@ class Music(commands.Cog):
             await interaction.response.defer(thinking=True)
             await session.show(interaction)
         else:
-            await self.request(interaction, ten_bai_hat, True)
+            await self.request(interaction, ten_bai_hat, True, nguon)
 
     @play.autocomplete("ten_bai_hat")
     @queue.autocomplete("ten_bai_hat")
     async def suggest(self, interaction: discord.Interaction, current: str):
-        songs = await self.search.suggest(current)
-        return [app_commands.Choice(name=f"{t.title} · {t.artist}"[:100], value=t.title)
+        songs = await self.search.suggest(current, interaction.guild_id, getattr(interaction.namespace, "nguon", None) or "auto")
+        return [app_commands.Choice(name=f"{t.title} · {track_details(t)}"[:100], value=t.title)
                 for t in songs]
 
     @app_commands.command(name="loop", description="Bật hoặc tắt lặp lại bài đang nghe")

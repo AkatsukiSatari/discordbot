@@ -15,6 +15,7 @@ from cogs.access import Access, AccessTree
 from storage import Store
 from cogs.welcome import Welcome
 from music.search import Search
+from music.library import Library
 
 log = logging.getLogger(__name__)
 
@@ -47,8 +48,9 @@ class MusicBot(commands.Bot):
         )
         if self.intents.members:
             await self.add_cog(Welcome())
-        await self.add_cog(Music(self, Search(self.web)))
         self.store = Store(config.ENV_FILE.with_name("wingsbeat.sqlite3"))
+        library = Library(self.store.db, config.ENV_FILE.with_name("music_library"))
+        await self.add_cog(Music(self, Search(self.web, library)))
         self.polls = Polls(self)
         self.access = Access()
         self.market = MarketCog(self.store)

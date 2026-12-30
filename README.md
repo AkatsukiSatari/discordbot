@@ -52,14 +52,14 @@ Quản trị viên mở `/quyen` và chọn `/market` để quản lý quyền c
 
 Quản trị viên có quyền **Administrator** gõ `/quyen` rồi nhấn Enter để mở menu riêng. Không cần nhập tham số.
 
-1. Chọn một trong bảy lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
+1. Chọn một trong tám lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`, `/upload`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
 2. Trong ô **Đối tượng**, chọn tối đa 25 thành viên và vai trò cùng lúc. Ví dụ, chọn cả vai trò Điều hành, An và Bình.
 3. Nhấn **Thêm** hoặc **Gỡ** để lưu ngay. Có thể lặp lại nhiều lượt. Mục trùng không được thêm hai lần. Đổi lệnh sẽ bỏ phần đang chọn chưa lưu.
 4. Để khôi phục mặc định, nhấn **Đặt lại** rồi **Xác nhận đặt lại**. Nhấn **Đóng** khi xong. Menu hết hạn sau 5 phút không thao tác.
 
 Thêm đối tượng đầu tiên sẽ giới hạn lệnh cho danh sách đã chọn, kể cả khi người gọi là quản trị viên. Chỉ cần khớp một vai trò hoặc được thêm trực tiếp. Gỡ mục cuối cùng sẽ khóa lệnh đến khi thêm lại hoặc đặt lại. Lặp lại cho `/endpoll` nếu muốn cùng nhóm có quyền chốt. Quản trị viên luôn quản lý được danh sách bằng `/quyen`.
 
-Mặc định, `/endpoll` yêu cầu **Manage Messages** ở cả kênh điều khiển và kênh bình chọn. Các lệnh khác giữ quyền thông thường. Wingsbeat kiểm tra khi chạy lệnh nên người bị chặn có thể vẫn thấy tên lệnh. Quyền do Discord giới hạn trong Integrations hoặc từng kênh vẫn có hiệu lực.
+Mặc định, `/endpoll` yêu cầu **Manage Messages** ở cả kênh điều khiển và kênh bình chọn. `/upload` yêu cầu **Manage Server**. Các lệnh khác giữ quyền thông thường. Wingsbeat kiểm tra khi chạy lệnh nên người bị chặn có thể vẫn thấy tên lệnh. Quyền do Discord giới hạn trong Integrations hoặc từng kênh vẫn có hiệu lực.
 
 ## Bình chọn từ kênh điều khiển
 
@@ -94,17 +94,32 @@ Với bình chọn cũ chưa được lưu, dán liên kết hoặc chỉ địn
 
 | Lệnh | Bot sẽ làm gì |
 | --- | --- |
+| `/upload tep:<tệp âm thanh> ten_bai_hat:Tên bài nghe_si:Nghệ sĩ` | Thêm bản thu vào thư viện server. Chỉ người tải lên thấy xác nhận. |
 | `/play ten_bai_hat:Attic Secrets` | Vào phòng của bạn và bắt đầu phát. Nếu đang có nhạc, bài mới thay thế bài hiện tại, tắt lặp và giữ hàng chờ. |
 | `/queue ten_bai_hat:Aria` | Thêm vào cuối danh sách. Nếu chưa phát, bot bắt đầu ngay. |
 | `/queue` | Xem bài hiện tại, trạng thái lặp và hàng chờ. |
 | `/loop` | Bật lặp bài đang phát. Gọi lại để tắt, bot chuyển bài khi bài hiện tại kết thúc. |
 | `/stop` | Dừng, hủy các yêu cầu đang chờ, xóa danh sách, tắt lặp và rời phòng. |
 
-Trong `/play` và `/queue`, nhập tên hoặc dán link video YouTube, YouTube Music, youtu.be hoặc link bài hát open.spotify.com/track vào ô `ten_bai_hat`. Với link, bot tra cứu thông tin rồi cho bạn xác nhận bản CC0 trùng tên. Bản thu có thể khác bản gốc. Khi có nhiều kết quả và tên không trùng chính xác, menu hiển thị tối đa 5 lựa chọn trong 25 giây. Các yêu cầu được xử lý theo thứ tự trong mỗi server.
+Trong `/play` và `/queue`, nhập tên hoặc dán link video YouTube, YouTube Music, youtu.be hoặc link bài hát open.spotify.com/track vào ô `ten_bai_hat`. Ô `nguon` dùng khi tìm theo tên.
+
+- **Tự động** ưu tiên thư viện server, sau đó tìm bản CC0 và cuối cùng tra cứu trên các dịch vụ đã cấu hình. Nếu không có kết quả chính xác, bot có thể gợi ý tên gần giống.
+- **Thư viện server** chỉ tìm trong các bản thu của server hiện tại. Dùng tên bài để tìm khi dịch vụ bên ngoài mất kết nối.
+- **YouTube** hoặc **Spotify** tìm thông tin theo tên trên dịch vụ đã chọn, sau đó đối chiếu với các bản có thể phát. Nếu không khớp, bot hiển thị tối đa 5 kết quả tham khảo và giữ nguyên bài đang phát.
+
+Khi dán link, chọn kết quả gần đúng hoặc gặp bài trùng tên, người gọi có 25 giây để xác nhận một trong tối đa 5 bản. Bản thu cùng tên có thể khác bản gốc. Các yêu cầu được xử lý theo thứ tự trong mỗi server.
 
 Bảng đang phát hiển thị nguồn, ảnh, album và thời lượng khi có dữ liệu, cùng 8 bài tiếp theo. **Pause**, **Resume** và **Skip** dùng quyền `/play`. **Skip** tắt lặp rồi chuyển bài. **Loop** và **Stop** dùng quyền của lệnh tương ứng. Mở lại bảng bằng `/queue` nếu các nút hết hạn sau 30 phút. Bot cần quyền nhúng liên kết (Embed Links).
 
 Người dùng ở phòng khác chỉ có thể xem hàng chờ. Bot tự rời phòng sau khoảng 60 giây hết bài hoặc không còn người nghe. Hàng chờ tối đa 100 bài, lưu riêng cho mỗi server trong RAM và mất khi bot khởi động lại.
+
+## Thư viện riêng của server
+
+1. Người có quyền **Quản lý máy chủ** hoặc được cấp quyền qua `/quyen` chọn `/upload`. Chỉ thêm tệp bạn có quyền chia sẻ và phát trong server. Mọi người có quyền dùng lệnh nhạc trong server có thể chọn bản thu.
+2. Đính kèm MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB và 30 phút. Discord có thể áp dụng hạn mức thấp hơn. Nếu không nhập `ten_bai_hat`, bot lấy tên tệp bỏ phần mở rộng. Có thể nhập thêm `nghe_si` và `album`.
+3. Vào phòng voice, dùng `/play` hoặc `/queue` và chọn bài trong gợi ý. Có thể gõ cả tên bài kèm nghệ sĩ. Không cần khóa API cho thư viện riêng.
+
+Bot kiểm tra và chuyển tệp thành Opus bằng FFmpeg. Mỗi server chứa tối đa 500 bản và 1 GiB sau chuyển đổi. Bot từ chối tệp trùng nội dung. Khi chuyển máy, tắt bot rồi sao lưu cả thư mục `music_library/` và tệp `wingsbeat.sqlite3` (bảng `music_uploads`). Hai đường dẫn này được loại khỏi Git.
 
 ## Nguồn nhạc và giới hạn
 
@@ -112,12 +127,12 @@ Bot đọc danh mục [FreePD](https://github.com/0lhi/FreePD/tree/cf011c7016595
 
 Với một số từ khóa như Bach, Prelude, Fugue hoặc BWV, bot còn tìm qua [Openverse](https://api.openverse.org/v1/) trong bộ [Open Well-Tempered Clavier](https://commons.wikimedia.org/wiki/Category:Open_Well-Tempered_Clavier) của Kimiko Ishizaka. Khi Openverse giới hạn lượt gọi, hai nguồn chính vẫn hoạt động.
 
-Link dùng oEmbed để lấy thông tin công khai. Âm thanh chỉ đến từ các bộ CC0 nêu trên. Không có bản khớp thì bot giữ nguyên bài đang phát. Không hỗ trợ playlist. Gợi ý tự động lấy từ hai danh mục chính.
+Âm thanh đến từ thư viện server và các bộ CC0 nêu trên. Link YouTube và Spotify chỉ dùng để tra cứu thông tin công khai, có hỗ trợ oEmbed khi thiếu khóa. Không hỗ trợ playlist. Gợi ý khi gõ lấy từ thư viện server và các danh mục đã lưu trong bộ nhớ, tránh gửi từng ký tự ra ngoài.
 
 Tùy chọn trong `.env` trên máy chạy bot, khởi động lại sau khi đổi cấu hình:
 
-- `YOUTUBE_API_KEY` bật [YouTube Data API](https://developers.google.com/youtube/v3/docs/search/list) để tìm theo tên nếu danh mục không có kết quả. Chỉ tìm metadata, có sử dụng hạn mức API.
-- `SPOTIFY_CLIENT_ID` và `SPOTIFY_CLIENT_SECRET` cho phép tra cứu [thông tin bài Spotify](https://developer.spotify.com/documentation/web-api/reference/get-track) gồm nghệ sĩ, album và thời lượng. Nếu thiếu cấu hình, bot dùng oEmbed với ít trường hơn. Không đưa các khóa này vào Git.
+- `YOUTUBE_API_KEY` bật [tìm kiếm YouTube](https://developers.google.com/youtube/v3/docs/search/list) và [thời lượng video](https://developers.google.com/youtube/v3/docs/videos/list). Có sử dụng hạn mức API.
+- `SPOTIFY_CLIENT_ID` và `SPOTIFY_CLIENT_SECRET` bật [tìm kiếm Spotify](https://developer.spotify.com/documentation/web-api/reference/search) và [thông tin bản thu](https://developer.spotify.com/documentation/web-api/reference/get-track) gồm nghệ sĩ, album, thời lượng và ảnh. Bot dùng [Client Credentials](https://developer.spotify.com/documentation/web-api/tutorials/client-credentials-flow). Không đưa các khóa này vào Git hay gửi trong chat.
 
 ## Kiểm tra lỗi
 

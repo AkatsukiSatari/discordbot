@@ -165,11 +165,11 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.voice.channel = self.room
         self.user = SimpleNamespace(id=1, voice=SimpleNamespace(channel=self.room))
         self.guild = SimpleNamespace(voice_client=self.voice, me=None)
-        self.interaction = SimpleNamespace(user=self.user, guild=self.guild,
+        self.interaction = SimpleNamespace(user=self.user, guild=self.guild, guild_id=10,
                                            channel=None, edit_original_response=AsyncMock())
         self.session = Session()
         self.session.player.source = lambda t: t
-        self.search = SimpleNamespace(find=AsyncMock(side_effect=lambda q: [song(q)]))
+        self.search = SimpleNamespace(find=AsyncMock(side_effect=lambda q, **kwargs: [song(q)]))
 
     async def request(self, q, enqueue=True):
         return await self.session.request(self.interaction, q, enqueue, self.search)
@@ -228,6 +228,22 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.room.connect.assert_awaited_once()
         self.assertEqual(self.voice.started, [A])
 
+    async def test_single_approximate_match_requires_confirmation(self):
+        await self.request("A")
+        self.search.find.side_effect = None
+        self.search.find.return_value = [song("Attic Secrets")]
+        task = asyncio.create_task(self.request("Atic Secrets", False))
+        await asyncio.sleep(0)
+        self.assertEqual(self.session.player.current, A)
+        picker = self.session.picker
+        self.assertIsNotNone(picker)
+        menu = picker.children[0]
+        menu._values = ["0"]
+        click = SimpleNamespace(user=self.user, response=SimpleNamespace(defer=AsyncMock()))
+        await menu.callback(click)
+        await asyncio.wait_for(task, 2)
+        self.assertEqual(self.session.player.current.title, "Attic Secrets")
+
     async def test_failed_search_keeps_playing(self):
         await self.request("A")
         self.search.find.side_effect = MusicError("Không tìm thấy")
@@ -239,7 +255,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_serializes_requests(self):
         gate = asyncio.Event()
 
-        async def slow(q):
+        async def slow(q, **kwargs):
             if q == "A":
                 await gate.wait()
             return [song(q)]
@@ -256,7 +272,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_stop_during_search(self):
         gate = asyncio.Event()
 
-        async def slow(q):
+        async def slow(q, **kwargs):
             await gate.wait()
             return [song(q)]
 
@@ -328,12 +344,17 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             bot.tree.sync = AsyncMock(return_value=[])
             await bot.setup_hook()
             commands = {c.name: c for c in bot.tree.get_commands()}
-            self.assertEqual(set(commands), {"play", "stop", "queue", "loop"})
+            self.assertEqual(set(commands), {"play", "stop", "queue", "loop", "upload"})
             self.assertTrue(all(c.guild_only for c in commands.values()))
             self.assertTrue(commands["play"].parameters[0].required)
             self.assertFalse(commands["queue"].parameters[0].required)
             for name in ("play", "queue"):
-                self.assertTrue(commands[name].to_dict(bot.tree)["options"][0]["autocomplete"])
+                options = commands[name].to_dict(bot.tree)["options"]
+                self.assertTrue(options[0]["autocomplete"])
+                self.assertEqual(options[1]["name"], "nguon")
+                self.assertEqual([c["value"] for c in options[1]["choices"]],
+                                 ["auto", "library", "youtube", "spotify"])
+            self.assertEqual(commands["upload"].parameters[0].type, discord.AppCommandOptionType.attachment)
             self.assertTrue(bot.intents.members and bot.intents.voice_states)
 
     async def test_autocomplete_from_online_cache(self):

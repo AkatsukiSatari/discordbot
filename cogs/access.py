@@ -2,7 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-COMMANDS = ("poll", "endpoll", "market", "play", "queue", "loop", "stop")
+COMMANDS = ("poll", "endpoll", "market", "play", "queue", "loop", "stop", "upload")
 
 
 def allowed(interaction, command):
@@ -12,6 +12,8 @@ def allowed(interaction, command):
         return interaction.permissions.administrator
     targets = interaction.client.store.rule(interaction.guild_id, command)
     if targets is None:
+        if command == "upload":
+            return interaction.permissions.manage_guild
         return command != "endpoll" or interaction.permissions.manage_messages
     if f"user:{interaction.user.id}" in targets:
         return True
@@ -35,7 +37,8 @@ class AccessTree(app_commands.CommandTree):
 
 def describe_rule(command, targets):
     if targets is None:
-        policy = "người có quyền Quản lý tin nhắn" if command == "endpoll" else "theo quyền Discord"
+        policy = {"endpoll": "người có quyền Quản lý tin nhắn",
+                  "upload": "người có quyền Quản lý máy chủ"}.get(command, "theo quyền Discord")
     elif not targets:
         policy = "đã khóa cho tất cả. Dùng Thêm hoặc Đặt lại để mở."
     else:
