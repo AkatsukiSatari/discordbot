@@ -1,0 +1,164 @@
+import asyncio
+import logging
+import time
+from collections import deque
+from collections.abc import Callable
+
+import discord
+from imageio_ffmpeg import get_ffmpeg_exe
+
+from music.search import MusicError, Track
+
+log = logging.getLogger(__name__)
+
+
+class Stream(discord.FFmpegOpusAudio):
+    """Report unusable input even when FFmpeg exits without an error code."""
+
+    def __init__(self, track: Track):
+        self.frames = 0
+        super().__init__(
+            track.url, executable=get_ffmpeg_exe(),
+            before_options="-nostdin -protocol_whitelist https,tls,tcp "
+                           "-rw_timeout 10000000 -tls_verify 1",
+            options="-vn -loglevel error",
+        )
+
+    def read(self) -> bytes:
+        data = super().read()
+        while data.startswith((b"OpusHead", b"OpusTags")):
+            data = super().read()
+        if data:
+            self.frames += 1
+        elif not self.frames:
+            raise RuntimeError("Không nhận được dữ liệu âm thanh.")
+        return data
+
+
+class Player:
+    """One player per guild. All mutations run on the Discord event loop."""
+
+    def __init__(self, notify: Callable[[str], None], source=Stream):
+        self.notify = notify
+        self.source = source
+        self.current: Track | None = None
+        self.queue: deque[Track] = deque()
+        self.looping = False
+        self.voice: discord.VoiceClient | None = None
+        self.idle_since = time.monotonic()
+        self.empty_since: float | None = None
+        self._generation = 0
+        self._retry = False
+
+    def _play(self, track: Track, retry=False):
+        if not self.voice or not self.voice.is_connected():
+            raise MusicError("Bot chưa kết nối được với phòng thoại.")
+        audio = self.source(track)
+        self._generation += 1
+        generation = self._generation
+        event_loop = asyncio.get_running_loop()
+
+        def finished(error):
+            # discord.py runs the audio callback on a separate thread.
+            if not event_loop.is_closed():
+                event_loop.call_soon_threadsafe(self._finished, generation, error)
+
+        try:
+            self.voice.stop()
+            self.voice.play(audio, after=finished)
+        except Exception:
+            audio.cleanup()
+            self.current = None
+            self.looping = False
+            self.idle_since = time.monotonic()
+            raise
+        self.current = track
+        self._retry = retry
+
+    def submit(self, track: Track, enqueue: bool) -> int:
+        if enqueue and self.current:
+            if len(self.queue) >= 100:
+                raise MusicError("Hàng chờ đã đủ 100 bài.")
+            self.queue.append(track)
+            return len(self.queue)
+        self._play(track)
+        self.looping = False
+        return 0
+
+    def toggle(self) -> bool:
+        if not self.current:
+            raise MusicError("Chưa có bài nào đang phát.")
+        self.looping = not self.looping
+        return self.looping
+
+    def _finished(self, generation: int, error: Exception | None):
+        if generation != self._generation or not self.current:
+            return
+        if not self.voice or not self.voice.is_connected():
+            self.reset()
+            return
+        previous = self.current
+        if error:
+            log.warning("Lỗi phát %s: %s", previous.title, error)
+        if (error and not self._retry) or (not error and self.looping):
+            try:
+                self._play(previous, retry=bool(error))
+                return
+            except Exception:
+                log.exception("Không thể phát lại.")
+                error = MusicError("Không thể phát lại.")
+        if error:
+            self.notify(f"Không phát được **{safe(previous.title)}**, đã bỏ qua.")
+        self.looping = False
+        self.current = None
+        while self.queue:
+            track = self.queue.popleft()
+            try:
+                self._play(track)
+            except Exception:
+                log.exception("Không thể mở bài tiếp theo.")
+                self.notify(f"Đã bỏ qua **{safe(track.title)}** do lỗi phát.")
+                continue
+            self.notify(now_playing(track))
+            return
+        self.idle_since = time.monotonic()
+
+    def reset(self):
+        self._generation += 1
+        self.queue.clear()
+        self.current = None
+        self.looping = False
+        self.empty_since = None
+        self.idle_since = time.monotonic()
+        if self.voice:
+            self.voice.stop()
+            self.voice = None
+
+    def expired(self, empty: bool, now: float) -> bool:
+        if not empty:
+            self.empty_since = None
+        elif self.empty_since is None:
+            self.empty_since = now
+        return ((self.empty_since is not None and now - self.empty_since >= 60)
+                or (not self.current and now - self.idle_since >= 60))
+
+    def summary(self) -> str:
+        if not self.current:
+            return "Chưa có bài nào đang phát."
+        rows = [now_playing(self.current), f"Lặp bài hiện tại — {'bật' if self.looping else 'tắt'}",
+                f"**Hàng chờ ({len(self.queue)})**"]
+        for n, track in enumerate(self.queue, start=1):
+            row = f"{n}. {safe(track.title)}"
+            if sum(map(len, rows)) + len(rows) + len(row) > 1860:
+                rows.append(f"… và {len(self.queue) - n + 1} bài nữa.")
+                break
+            rows.append(row)
+        return "\n".join(rows)
+
+
+def safe(text: str) -> str:
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(text[:120]))
+
+
+def now_playing(track: Track) -> str:
+    return f"🎵 Đang phát **{safe(track.title)}** · {safe(track.artist)} · [Nguồn]({track.page})"

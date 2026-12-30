@@ -1,0 +1,131 @@
+# Wingsbeat • Bot Discord cho server
+
+Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, chào thành viên, phát nhạc và game mô phỏng thị trường.
+
+## Chơi /market
+
+Gõ `/market help` để xem danh sách lệnh và hướng dẫn chơi riêng tư. Nhấn **Mở game** trong hướng dẫn hoặc gõ `/market menu` để mở bảng cá nhân. Khi đang chơi, bấm **Trợ giúp** để xem lại hướng dẫn mà không đóng bảng.
+
+Mỗi người bắt đầu với **100.000 điểm mô phỏng** trên từng server. Mục tiêu là theo dõi hoạt động doanh nghiệp và tăng tổng tài sản qua nhiều quý. Điểm chỉ dùng trong game, không nạp, rút hay quy đổi.
+
+- `/market pay nguoi_nhan:@Minh so_tien:5000` chuyển 5.000 điểm khả dụng sau khi bạn xác nhận. Nếu chỉ chọn người nhận, bot sẽ mở ô nhập số điểm. Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. Nút xác nhận có hiệu lực 2 phút. Nếu số dư thay đổi, hãy tạo lệnh mới.
+- `/market top` mở riêng bảng xếp hạng tổng tài sản trong server. Bạn thấy 10 người đứng đầu và vị trí của mình. Những người có tài sản bằng nhau cùng hạng. Xem bảng không tạo tài khoản.
+
+1. **Bảng giá** hiển thị tin kinh tế, giá từng mã, thay đổi từ quý trước và biểu đồ nến Nhật 12 quý từ trái sang phải. Mỗi mã có thang giá riêng.
+2. Chọn công ty để xem **Báo cáo**. Bốn mã hư cấu gồm MAY (điện toán), GIO (điện gió), LUA (thực phẩm) và HAI (vận tải). Chọn một quý bên dưới biểu đồ để xem bốn mức giá của quý đó.
+3. Nhấn **Mua** hoặc **Bán**, nhập số cổ phiếu nguyên rồi xem lại giá, số dư và số cổ phiếu trước và sau giao dịch. Chỉ nút **Xác nhận** mới thực hiện giao dịch. Bạn có 2 phút để xác nhận. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh.
+4. **Danh mục** hiển thị số cổ phiếu, giá vốn trung bình và lãi lỗ đầu tư đã loại trừ điểm chuyển và nhận. **Giao dịch** hiển thị 10 lần mua bán và 10 lần chuyển hoặc nhận điểm mới nhất. **Xếp hạng** tính tổng tài sản bằng điểm còn lại cộng giá trị cổ phiếu. Thành viên khác xem được tên và tổng tài sản trên bảng xếp hạng.
+5. Nhấn **Cập nhật** để xem giá mới. Sau 10 phút không thao tác, gõ lại `/market menu`. Đóng menu hoặc khởi động lại bot không xóa danh mục.
+
+### Đọc biểu đồ nến
+
+Nến xanh lục biểu thị giá tăng, đỏ là giảm, vàng là đi ngang. Thân nến nối giá mở (giá đóng quý trước) và giá đóng (giá giao dịch của quý). Mỗi quý chỉ có một giá giao dịch. Râu nến cao và thấp được mô phỏng theo biến động của bốn yếu tố kinh tế và độ nhạy từng ngành. Các mức này chỉ dùng để minh họa, không phải giá giao dịch trong quý.
+
+Trong **Báo cáo**, cột được tô nền ứng với dòng **Mở / Cao / Thấp / Đóng**. Giá đầu biểu đồ và đường nét đứt luôn chỉ giá hiện tại. Xem nến cũ không thay đổi giá mua bán. Bấm **Cập nhật** để quay về nến mới nhất.
+
+[Xem mẫu bảng giá](docs/market-board.png) · [Xem mẫu báo cáo](docs/market-candles.png)
+
+Bot vẽ PNG bằng Pillow trên máy và cần quyền **Attach Files** trong kênh. Khi không có quyền này, giá vẫn hiện bằng chữ. Trên Windows dùng font Segoe UI hoặc Arial, trên Linux cài DejaVu Sans.
+
+### Thời gian và cách tính giá
+
+Mỗi quý kéo dài 15 phút, bắt đầu vào phút 00, 15, 30 và 45 mỗi giờ theo giờ Việt Nam. Mỗi giờ thực tương ứng một năm trong game. Bot tính giá theo đồng hồ khi bạn mở hoặc cập nhật bảng, kể cả khi máy từng tắt. Không cần online liên tục để giữ cổ phiếu.
+
+Mô hình dùng chu kỳ 16 bản tin hư cấu cùng chu kỳ năng suất riêng của từng ngành. Sức mua, năng lượng, tín dụng và nhu cầu công nghệ tác động tới lợi nhuận mỗi cổ phiếu. Giá bằng lợi nhuận mỗi cổ phiếu nhân hệ số ngành và làm tròn đến điểm nguyên. Giá không phụ thuộc vào lựa chọn của người chơi. Đây là mô phỏng giáo dục đơn giản, không dùng dữ liệu giao dịch thật.
+
+Chỉ số chung là trung bình phần trăm biến động của bốn mã trong quý. UP là tăng, DOWN là giảm, CRISIS là giảm từ 10% trở lên. Giá không đổi được ghi là đi ngang. Không có giao dịch tự động khi chuyển quý. Bạn chỉ được bán cổ phiếu đang giữ và mua trong phạm vi số dư.
+
+Quản trị viên mở `/quyen` và chọn `/market` để quản lý quyền chơi. SQLite lưu các bảng `market_accounts`, `market_positions`, `market_trades` và `market_transfers` trong `wingsbeat.sqlite3`. Sao lưu tệp này khi bot tắt nếu chuyển máy.
+
+## Chạy lần đầu
+
+1. Tạo ứng dụng ở [Discord Developer Portal](https://discord.com/developers/applications). Trong **Bot**, bật **Server Members Intent** và lưu thay đổi. Lấy token của bot. Chỉ lưu token trên máy của bạn.
+2. Trong **Installation**, bật **Guild Install**. Chọn hai scope `bot` và `applications.commands`. Cấp **View Channels**, **Send Messages**, **Connect**, **Speak**. Dùng **Install Link** để thêm bot vào server bạn quản lý. Xem [hướng dẫn của Discord](https://docs.discord.com/developers/quick-start/getting-started).
+3. Giữ token riêng trên máy. Nếu đã chia sẻ token, vào **Bot → Reset Token** để lấy token mới. Không gửi qua chat.
+4. Tùy chọn, điền `WELCOME_CHANNEL_ID` bằng ID kênh chào. Nếu để trống, bot dùng kênh hệ thống của mỗi server. Server cần có kênh hệ thống hoặc kênh chào đã cấu hình và bot cần có quyền gửi tin tại đó.
+5. Nhấp đúp **start.bat**. Nếu thiếu token hoặc Discord từ chối đăng nhập, dán token vào cửa sổ **Discord Music Bot — Đăng nhập** bằng **Ctrl+V** rồi chọn **Đăng nhập**. Các ký tự được che bằng dấu chấm. Sau khi Discord xác thực, bot lưu token dạng văn bản trong `.env` để dùng cho các lần sau. Đừng chia sẻ tệp này. Đợi dòng “Bot … đang hoạt động”, giữ cửa sổ dòng lệnh mở. Dùng **Ctrl+C** để tắt bot. Chạy lại sau khi sửa cấu hình.
+
+Để sao chép ID, bật **Developer Mode** trong **User Settings → Advanced** trên Discord rồi nhấp chuột phải vào kênh hoặc server và chọn **Copy ID**. Điền `TEST_GUILD_ID` nếu chỉ muốn đồng bộ các lệnh với một server thử nghiệm. Khi bỏ trống, bot đăng ký lệnh nhạc toàn cục và đăng ký riêng `/poll`, `/endpoll` ở từng server khi kết nối hoặc được mời vào. Nếu token bị lộ, hãy đặt lại token trong Developer Portal rồi cập nhật bản trên máy.
+
+## Phân quyền theo người hoặc vai trò
+
+Quản trị viên có quyền **Administrator** gõ `/quyen` rồi nhấn Enter để mở menu riêng. Không cần nhập tham số.
+
+1. Chọn một trong bảy lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
+2. Trong ô **Đối tượng**, chọn tối đa 25 thành viên và vai trò cùng lúc. Ví dụ, chọn cả vai trò Điều hành, An và Bình.
+3. Nhấn **Thêm** hoặc **Gỡ** để lưu ngay. Có thể lặp lại nhiều lượt. Mục trùng không được thêm hai lần. Đổi lệnh sẽ bỏ phần đang chọn chưa lưu.
+4. Để khôi phục mặc định, nhấn **Đặt lại** rồi **Xác nhận đặt lại**. Nhấn **Đóng** khi xong. Menu hết hạn sau 5 phút không thao tác.
+
+Thêm đối tượng đầu tiên sẽ giới hạn lệnh cho danh sách đã chọn, kể cả khi người gọi là quản trị viên. Chỉ cần khớp một vai trò hoặc được thêm trực tiếp. Gỡ mục cuối cùng sẽ khóa lệnh đến khi thêm lại hoặc đặt lại. Lặp lại cho `/endpoll` nếu muốn cùng nhóm có quyền chốt. Quản trị viên luôn quản lý được danh sách bằng `/quyen`.
+
+Mặc định, `/endpoll` yêu cầu **Manage Messages** ở cả kênh điều khiển và kênh bình chọn. Các lệnh khác giữ quyền thông thường. Wingsbeat kiểm tra khi chạy lệnh nên người bị chặn có thể vẫn thấy tên lệnh. Quyền do Discord giới hạn trong Integrations hoặc từng kênh vẫn có hiệu lực.
+
+## Bình chọn từ kênh điều khiển
+
+Ví dụ, trong `#dieu-khien`, chạy
+
+```text
+/poll cau_hoi:Cuối tuần chơi hôm nào? lua_chon:Thứ bảy | Chủ nhật kenh:#binh-chon kenh_ket_qua:#ket-qua
+/endpoll binh_chon:Cuối tuần chơi hôm nào?
+```
+
+Chọn câu hỏi từ gợi ý của Discord khi chốt. Bot chỉ gửi xác nhận riêng cho bạn. `kenh` mặc định là kênh đang gõ lệnh. Nếu chọn `kenh_ket_qua`, bot sẽ gửi thêm bảng đếm phiếu vào kênh đó khi chốt sớm hoặc hết giờ. Discord vẫn giữ kết quả ở tin nhắn gốc. Bỏ trống `kenh_ket_qua` ở cả hai lệnh để chỉ dùng kết quả gốc.
+
+Người ra lệnh và bot cần quyền xem và gửi tin nhắn ở kênh đích, quyền tạo bình chọn ở kênh đăng và quyền đọc lịch sử để xem hoặc chốt. Khi chọn nơi tổng kết, lưu ý mọi người ở kênh đó sẽ thấy câu hỏi, đáp án và số phiếu kể cả khi không xem được kênh gốc.
+
+Bot lưu ID, luật phân quyền và câu hỏi đang mở trong `wingsbeat.sqlite3` theo từng server. Bot kiểm tra kết quả đến hạn mỗi 30 giây khi online và xử lý các mục còn chờ sau khi khởi động lại. Việc công bố phụ thuộc vào quyền truy cập lúc gửi và tin nhắn gốc còn tồn tại.
+
+## Tạo bình chọn
+
+Gõ `/poll` trong kênh chat. Nhập `cau_hoi` là “Cuối tuần chơi hôm nào?” và `lua_chon` là `Thứ bảy | Chủ nhật`. Mỗi bình chọn có 2–10 đáp án khác nhau, tối đa 55 ký tự mỗi đáp án. Dùng `so_gio` để đặt thời hạn từ 1 đến 768 giờ (mặc định 24) và `chon_nhieu` để cho phép chọn nhiều đáp án (mặc định tắt).
+
+Người tạo và bot đều cần quyền gửi tin nhắn và tạo bình chọn trong kênh. Discord hiển thị bình chọn công khai, đếm phiếu và tự kết thúc kể cả khi bot tắt. Chỉ người dùng lệnh thấy thông báo lỗi hoặc xác nhận.
+
+## Kết thúc bình chọn sớm
+
+Gõ `/endpoll` từ kênh điều khiển. Tại ô `binh_chon`, chọn câu hỏi rồi nhấn Enter để đóng ngay. Gợi ý tối đa 25 câu hỏi đang mở bạn được xem trong server. Tùy chọn `kenh` lọc theo kênh chứa bình chọn. Tùy chọn `kenh_ket_qua` thay thế kênh tổng kết đã đặt khi tạo.
+
+Nếu không thấy câu hỏi, nhấp chuột phải vào tin nhắn gốc, chọn **Copy Message Link** rồi dán vào ô `binh_chon`. Bot cũng nhận ID tin nhắn. Kết quả vẫn nằm trong tin nhắn gốc và bot gửi riêng đường dẫn cho người dùng lệnh.
+
+Với bình chọn cũ chưa được lưu, dán liên kết hoặc chỉ định `kenh` và ID. Wingsbeat chỉ đóng được bình chọn do chính bot đăng ở cùng server.
+
+## Thử trong một phòng thoại thường
+
+| Lệnh | Bot sẽ làm gì |
+| --- | --- |
+| `/play ten_bai_hat:Attic Secrets` | Vào phòng của bạn và bắt đầu phát. Nếu đang có nhạc, bài mới thay thế bài hiện tại, tắt lặp và giữ hàng chờ. |
+| `/queue ten_bai_hat:Aria` | Thêm vào cuối danh sách. Nếu chưa phát, bot bắt đầu ngay. |
+| `/queue` | Xem bài hiện tại, trạng thái lặp và hàng chờ. |
+| `/loop` | Bật lặp bài đang phát. Gọi lại để tắt, bot chuyển bài khi bài hiện tại kết thúc. |
+| `/stop` | Dừng, hủy các yêu cầu đang chờ, xóa danh sách, tắt lặp và rời phòng. |
+
+Chọn lệnh trong giao diện Discord rồi nhập tên vào ô `ten_bai_hat`. Nếu tên khớp nhiều kết quả và không có kết quả trùng chính xác, người gọi có 25 giây để chọn. Các lệnh tìm bài được xử lý theo thứ tự trong mỗi server.
+
+Người dùng ở phòng khác chỉ có thể xem hàng chờ. Bot tự rời phòng sau khoảng 60 giây hết bài hoặc không còn người nghe. Hàng chờ tối đa 100 bài, lưu riêng cho mỗi server trong RAM và mất khi bot khởi động lại.
+
+## Nguồn nhạc và giới hạn
+
+Bot đọc danh mục [FreePD](https://github.com/0lhi/FreePD/tree/cf011c7016595833b550a88ff127f089188b25f8) và [Open Goldberg Variations](https://archive.org/details/OpenGoldbergVariations) từ Internet, giữ tên và liên kết trong bộ nhớ đến khi tắt. Chỉ khi đến lượt, FFmpeg mới mở luồng HTTPS và chuyển thành Opus.
+
+Với một số từ khóa như Bach, Prelude, Fugue hoặc BWV, bot còn tìm qua [Openverse](https://api.openverse.org/v1/) trong bộ [Open Well-Tempered Clavier](https://commons.wikimedia.org/wiki/Category:Open_Well-Tempered_Clavier) của Kimiko Ishizaka. Khi Openverse giới hạn lượt gọi, hai nguồn chính vẫn hoạt động.
+
+Phạm vi tìm kiếm chỉ gồm các bộ nhạc CC0 đã chọn. Bài thương mại phổ biến có thể không có trong kết quả. Bot không nhận các URL tùy ý. Gợi ý tự động lấy từ hai danh mục chính.
+
+## Kiểm tra lỗi
+
+- **Không thấy lệnh** — Kiểm tra bot đã được thêm vào server, `applications.commands`, quyền **Use Application Commands** của người gọi và giá trị `TEST_GUILD_ID`. Thử mở lại Discord sau khi đồng bộ.
+- **Không thấy /poll** — Gõ `/poll` trong kênh văn bản của server, chọn lệnh có tên Wingsbeat. Nếu dùng Discord trên máy tính, nhấn Ctrl+R để tải lại. Kiểm tra quyền **Use Application Commands** của bạn trong kênh và quyền lệnh trong **Server Settings → Integrations → Wingsbeat**.
+- **Không có lời chào** — Nếu Discord chưa cấp quyền nhận sự kiện thành viên, bot vẫn chạy nhạc và bình chọn. Bật **Server Members Intent** trong mục Bot, lưu và khởi động lại bot. Kiểm tra kênh hệ thống hoặc ID kênh chào và quyền xem, gửi tin nhắn. Bot bỏ qua tài khoản bot khác.
+- **Không nghe thấy nhạc** — Thử `Attic Secrets` trong phòng thoại thường. Kiểm tra bot có quyền nói, chưa bị tắt tiếng ở server và máy chạy bot có Internet. Nếu một luồng lỗi, bot thử lại một lần rồi bỏ qua.
+- **Chưa có môi trường Python** — Cài Python 3.13 bản 64 bit, thêm Python vào PATH và chạy `start.bat`. Tệp này tự tạo `.venv` và cài thư viện nếu thiếu. FFmpeg đi kèm gói `imageio-ffmpeg` trên Windows x64.
+
+## Lệnh PowerShell cho lập trình viên
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe main.py
+```
+
+Kiểm thử tự động dùng kết nối Discord giả lập. Kiểm tra cuối trên server thật bằng cách cho một người mới tham gia, phát một bài, thêm bài tiếp theo, bật rồi tắt lặp và quan sát chuyển bài trước khi dùng `/stop`.
