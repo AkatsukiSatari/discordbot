@@ -1,12 +1,13 @@
 import asyncio
 import logging
 import time
+from dataclasses import replace
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from cogs.access import allowed
+from cogs.music_panel import Controls, artwork, notice
 from music.player import Player, safe
 from music.search import MusicError, NoRecording, Search, Track, normalize
 
@@ -66,112 +67,15 @@ def reference_card(ref, alternatives=()):
     return card
 
 
-def music_card(player):
-    track = player.current
-    if not track:
-        return discord.Embed(title="Đã hết nhạc", description="Dùng /play để chọn bài mới.", colour=0x5865F2)
-    paused = player.voice.is_paused()
-    card = discord.Embed(title=safe(track.title)[:256], url=track.page or None,
-                         description=safe(track.artist), colour=0xF1B54A if paused else 0x28B58C)
-    card.set_author(name="Ⅱ  TẠM DỪNG" if paused else "▶  ĐANG PHÁT")
-    if track.cover:
-        card.set_thumbnail(url=track.cover)
-    elif track.reference and track.reference.cover:
-        card.set_thumbnail(url=track.reference.cover)
-    if track.album:
-        card.add_field(name="Album", value=safe(track.album), inline=False)
-    if track.duration:
-        card.add_field(name="Thời lượng", value=str(track.duration)[:32])
-    card.add_field(name="Lặp bài", value="Bật" if player.looping else "Tắt")
-    if track.reference:
-        card.add_field(name="Tra cứu", value=f"[{safe(track.reference.title)}]({track.reference.link})")
-    rows = [f"{n}. {safe(t.title)[:90]}" for n, t in enumerate(player.queue, 1) if n <= 8]
-    if len(player.queue) > 8:
-        rows.append(f"… và {len(player.queue)-8} bài nữa")
-    card.add_field(name=f"Hàng chờ · {len(player.queue)}", value="\n".join(rows) or "Thêm bài bằng /queue", inline=False)
-    note = "Ảnh từ link tra cứu • " if not track.cover and track.reference and track.reference.cover else ""
-    source = "Thư viện server" if track.local_path else "Bản phát CC0 • Nhấn tên bài để xem nguồn"
-    card.set_footer(text=f"{note}{source} • /queue để mở lại điều khiển")
-    return card
-
-
-class Controls(discord.ui.View):
-    def __init__(self, session):
-        super().__init__(timeout=1800)
-        self.session = session
-        p = session.player
-        self.track = p.current
-        for action, label, permission in [
-            ("pause", "Pause", "play"), ("resume", "Resume", "play"),
-            ("skip", "Skip", "play"), ("loop", "Loop", "loop"), ("stop", "Stop", "stop")
-        ]:
-            style = discord.ButtonStyle.secondary
-            if action == "stop":
-                style = discord.ButtonStyle.danger
-            elif action == "loop" and p.looping:
-                style = discord.ButtonStyle.success
-            button = discord.ui.Button(label=label, style=style)
-            if action in ("pause", "resume"):
-                button.disabled = p.voice.is_paused() == (action == "pause")
-
-            async def click(i, action=action, permission=permission):
-                await self.control(i, action, permission)
-
-            button.callback = click
-            self.add_item(button)
-        if len(p.queue) > 8:
-            pages = discord.ui.Select(placeholder="Xem thêm trong hàng chờ", row=1, options=[
-                discord.SelectOption(label=f"Bài {start+1} – {min(start+10, len(p.queue))}", value=str(start))
-                for start in range(0, len(p.queue), 10)
-            ])
-
-            async def browse(i):
-                if session.controls is not self or not allowed(i, "queue"):
-                    await i.response.send_message("Mở lại /queue để kiểm tra quyền và hàng chờ.", ephemeral=True)
-                    return
-                start = int(i.data["values"][0])
-                items = list(p.queue)[start:start+10]
-                rows = [f"{n}. {safe(t.title)[:120]}" for n, t in enumerate(items, start+1)]
-                await i.response.send_message("\n".join(rows) or "Trang này đã trống.", ephemeral=True)
-
-            pages.callback = browse
-            self.add_item(pages)
-
-    async def control(self, i, action, permission):
-        s = self.session
-        p = s.player
-        try:
-            if s.controls is not self or p.current is not self.track:
-                raise MusicError("Bảng đã cũ. Mở lại bằng /queue.")
-            if not allowed(i, permission):
-                raise MusicError(f"Bạn chưa có quyền dùng /{permission}.")
-            s.check(i)
-            if action == "stop":
-                await i.response.defer()
-                await s.disconnect(i.guild)
-                return
-            if action == "skip":
-                p.skip()
-                await i.response.defer()
-                return
-            if action == "loop":
-                p.toggle()
-            elif action == "pause":
-                p.voice.pause()
-            else:
-                p.voice.resume()
-            await i.response.defer()
-            await s.refresh()
-        except MusicError as exc:
-            await i.response.send_message(str(exc), ephemeral=True)
-
-
 class Session:
     def __init__(self):
         self.text_channel = None
         self.room = None
         self.player = Player(self.notify, changed=self.changed)
         self.panel = self.controls = None
+        self.show_cover = self.can_attach = True
+        self.show_next = False
+        self.avatar = None
         self.updates = asyncio.Lock()
         self.requests = asyncio.Lock()
         self.connection = asyncio.Lock()
@@ -182,14 +86,45 @@ class Session:
         if self.panel:
             asyncio.create_task(self.refresh())
 
+    async def render_panel(self, edit, content=None):
+        # A Components V2 message must remain V2 even when playback has stopped.
+        if self.controls:
+            self.controls.stop()
+            self.controls = None
+        while True:
+            track = self.player.current
+            image, files = None, []
+            try:
+                if track and self.show_cover:
+                    if self.can_attach:
+                        image, files = await asyncio.to_thread(artwork, track, True, self.avatar)
+                    else:
+                        image, files = artwork(track, False, self.avatar)
+                if track is not self.player.current:
+                    continue
+                controls = Controls(self, image, content) if track else None
+                view = controls or notice("Đã hết nhạc. Dùng /play để chọn bài mới.")
+                message = await edit(view=view, attachments=files, content=None, embeds=[],
+                                     allowed_mentions=discord.AllowedMentions.none())
+            except discord.Forbidden:
+                if not files:
+                    raise
+                self.can_attach = False
+                continue
+            finally:
+                for f in files:
+                    f.close()
+            if track is self.player.current:
+                self.controls = controls
+                return message
+            if controls:
+                controls.stop()
+
     async def refresh(self):
         async with self.updates:
             if self.panel:
-                if self.controls:
-                    self.controls.stop()
-                self.controls = Controls(self) if self.player.current else None
                 try:
-                    await self.panel.edit(embed=music_card(self.player), view=self.controls)
+                    await self.render_panel(self.panel.edit)
                 except discord.NotFound:
                     self.panel = None
                 except discord.HTTPException:
@@ -197,16 +132,14 @@ class Session:
 
     async def show(self, interaction, content=None):
         async with self.updates:
-            if self.controls:
-                self.controls.stop()
             old = self.panel
-            self.controls = Controls(self) if self.player.current else None
-            msg = await interaction.edit_original_response(content=content, embed=music_card(self.player),
-                                                           view=self.controls)
+            self.can_attach = interaction.app_permissions.attach_files
+            self.avatar = interaction.client.user.display_avatar.url
+            msg = await self.render_panel(interaction.edit_original_response, content)
             self.panel = interaction.channel.get_partial_message(msg.id)
             if old:
                 try:
-                    await old.edit(content="Đã chuyển bảng điều khiển sang tin nhắn mới.", embed=None, view=None)
+                    await old.edit(view=notice("Đã chuyển bảng điều khiển sang tin nhắn mới."), attachments=[])
                 except discord.HTTPException:
                     pass
 
@@ -236,6 +169,8 @@ class Session:
         if self.picker:
             self.picker.stop()
         self.player.reset()
+        self.show_cover = True
+        self.show_next = False
         if self.controls:
             self.controls.stop()
         self.controls = None
@@ -243,7 +178,8 @@ class Session:
         if panel:
             async def close():
                 try:
-                    await panel.edit(content="Đã dừng phát và xóa hàng chờ.", embed=None, view=None)
+                    async with self.updates:
+                        await panel.edit(view=notice("Đã dừng phát và xóa hàng chờ."), attachments=[])
                 except discord.HTTPException:
                     pass
             asyncio.create_task(close())
@@ -308,7 +244,7 @@ class Session:
                     self.check(interaction)
                     self.player.voice = voice
                     self.text_channel = interaction.channel
-                    position = self.player.submit(track, enqueue)
+                    position = self.player.submit(replace(track, requester=interaction.user.id), enqueue)
                 if position:
                     return f"Đã thêm **{safe(track.title)}** vào vị trí **{position}** trong hàng chờ."
                 return None
@@ -364,14 +300,16 @@ class Music(commands.Cog):
     @app_commands.command(name="upload", description="Thêm bản thu bạn có quyền chia sẻ vào thư viện của server")
     @app_commands.guild_only()
     @app_commands.describe(tep="Tệp âm thanh MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB",
-                           ten_bai_hat="Bỏ trống để lấy tên tệp", nghe_si="Tên nghệ sĩ", album="Tên album")
+                           ten_bai_hat="Bỏ trống để lấy tên tệp", nghe_si="Tên nghệ sĩ", album="Tên album",
+                           anh_bia="Ảnh bìa cho bảng phát nhạc, JPG, PNG hoặc WebP tối đa 5 MiB")
     async def upload(self, interaction: discord.Interaction, tep: discord.Attachment,
                      ten_bai_hat: app_commands.Range[str, 1, 100] | None = None,
                      nghe_si: app_commands.Range[str, 1, 100] | None = None,
-                     album: app_commands.Range[str, 1, 100] | None = None):
+                     album: app_commands.Range[str, 1, 100] | None = None,
+                     anh_bia: discord.Attachment | None = None):
         await interaction.response.defer(thinking=True, ephemeral=True)
         try:
-            song = await self.search.library.upload(interaction.guild_id, tep, ten_bai_hat, nghe_si, album)
+            song = await self.search.library.upload(interaction.guild_id, tep, ten_bai_hat, nghe_si, album, anh_bia)
             message = (f"Đã thêm **{safe(song.title)}** · {safe(song.artist)} · {song.duration} "
                        "vào thư viện server. Dùng `/play` hoặc `/queue` rồi chọn tên bài.")
         except MusicError as exc:

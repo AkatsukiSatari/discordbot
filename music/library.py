@@ -5,9 +5,11 @@ import re
 import sqlite3
 import subprocess
 import tempfile
+from io import BytesIO
 from pathlib import Path
 
 from imageio_ffmpeg import get_ffmpeg_exe
+from PIL import Image, ImageOps
 
 from music.search import MusicError, Track, normalize
 
@@ -39,11 +41,32 @@ def convert(data: bytes, fmt: str) -> tuple[bytes, str]:
     return result.stdout, f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def save_audio(path, audio):
+def prepare_cover(raw):
+    try:
+        with Image.open(BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as img:
+            if img.width * img.height > 16_000_000:
+                raise MusicError("Ảnh bìa vượt quá 16 triệu điểm ảnh.")
+            img.thumbnail((960, 960))
+            clean = ImageOps.exif_transpose(img).convert("RGB")
+            clean.info.clear()
+            data = BytesIO()
+            clean.save(data, "JPEG", quality=90)
+            return data.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise MusicError("Ảnh bìa cần là ảnh JPG, PNG hoặc WebP hợp lệ.") from None
+
+
+def save_audio(path, audio, cover):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as stage:
         temp = Path(stage) / "audio.ogg"
         temp.write_bytes(audio)
+        if cover:
+            temp_cover = temp.with_suffix(".jpg")
+            temp_cover.write_bytes(cover)
+            temp_cover.replace(path.with_suffix(".jpg"))
+        else:
+            path.with_suffix(".jpg").unlink(missing_ok=True)
         temp.replace(path)
 
 
@@ -73,13 +96,15 @@ class Library:
                 result.append(Track(title, artist, "", "", album, duration, local_path=path))
         return result
 
-    async def upload(self, guild, attachment, title=None, artist=None, album=None):
+    async def upload(self, guild, attachment, title=None, artist=None, album=None, artwork=None):
         filename = Path(attachment.filename)
         fmt = FORMATS.get(filename.suffix.lower())
         if not fmt:
             raise MusicError("Chọn tệp MP3, WAV, FLAC, OGG hoặc Opus.")
         if not 0 < attachment.size <= MAX_UPLOAD:
             raise MusicError("Tệp trống hoặc vượt quá 25 MiB.")
+        if artwork and not 0 < artwork.size <= 5 * 1024**2:
+            raise MusicError("Ảnh bìa trống hoặc vượt quá 5 MiB.")
         title = " ".join((title or filename.stem).split())
         if not normalize(title) or len(title) > 100:
             raise MusicError("Nhập tên bài có chữ hoặc số, tối đa 100 ký tự.")
@@ -102,16 +127,24 @@ class Library:
                 (guild, digest)).fetchone()
             if count >= MAX_TRACKS:
                 raise MusicError("Thư viện server đã đủ 500 bài.")
+            cover = b""
+            if artwork:
+                raw = await asyncio.wait_for(artwork.read(), timeout=30)
+                if len(raw) != artwork.size:
+                    raise MusicError("Không nhận được đầy đủ ảnh bìa.")
+                cover = await asyncio.to_thread(prepare_cover, raw)
             audio, duration = await asyncio.to_thread(convert, data, fmt)
-            if used + len(audio) > MAX_BYTES:
+            size = len(audio) + len(cover)
+            if used + size > MAX_BYTES:
                 raise MusicError("Thư viện server sẽ vượt quá 1 GiB.")
-            await asyncio.to_thread(save_audio, path, audio)
             try:
+                await asyncio.to_thread(save_audio, path, audio, cover)
                 with self.db:
                     self.db.execute(
                         "INSERT OR REPLACE INTO music_uploads VALUES(?,?,?,?,?,?,?)",
-                        (guild, digest, title, artist, album, duration, len(audio)))
-            except sqlite3.Error:
+                        (guild, digest, title, artist, album, duration, size))
+            except (OSError, sqlite3.Error):
                 path.unlink(missing_ok=True)
+                path.with_suffix(".jpg").unlink(missing_ok=True)
                 raise
             return Track(title, artist, "", "", album, duration, local_path=path)

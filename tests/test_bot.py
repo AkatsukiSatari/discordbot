@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
-from cogs.music import Session, Controls, music_card, reference_card
+from cogs.music import Session, reference_card
+from cogs.music_panel import Controls, music_card
 from cogs.welcome import Welcome
 from main import MusicBot
 from music.player import Player
@@ -190,6 +191,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self.request("B")
         s = self.session
         s.panel = SimpleNamespace(edit=AsyncMock())
+        s.can_attach = False
         await s.refresh()
         i = self.interaction
         i.guild_id = 10
@@ -197,27 +199,29 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         i.client.store.rule.return_value = None
         i.response = SimpleNamespace(defer=AsyncMock(), send_message=AsyncMock())
         self.assertIsInstance(s.controls, Controls)
-        self.assertEqual([b.label for b in s.controls.children], ["Pause","Resume","Skip","Loop","Stop"])
+        self.assertIn("pause", s.controls.buttons)
         old = s.controls
-        await old.children[0].callback(i)
+        await old.buttons["pause"].callback(i)
         self.assertTrue(self.voice.is_paused())
-        self.assertTrue(s.controls.children[0].disabled)
-        await old.children[2].callback(i)
+        self.assertIn("resume", s.controls.buttons)
+        await old.buttons["skip"].callback(i)
         self.assertEqual(s.player.current, A)
-        await s.controls.children[1].callback(i)
+        await s.controls.buttons["resume"].callback(i)
         self.assertFalse(self.voice.is_paused())
-        await s.controls.children[3].callback(i)
+        i.data = {"values": ["loop"]}
+        await s.controls.options.callback(i)
         self.assertTrue(s.player.looping)
         i.client.store.rule.return_value = {"user:2"}
         i.user.roles = []
-        await s.controls.children[4].callback(i)
+        i.data = {"values": ["stop"]}
+        await s.controls.options.callback(i)
         i.client.store.rule.assert_called_with(10, "stop")
         self.assertTrue(self.voice.connected)
         i.client.store.rule.return_value = None
-        await s.controls.children[2].callback(i)
+        await s.controls.buttons["skip"].callback(i)
         await asyncio.sleep(0)
-        self.assertEqual(s.panel.edit.call_args.kwargs["embed"].title, "B")
-        await s.controls.children[4].callback(i)
+        self.assertEqual(s.panel.edit.call_args.kwargs["view"].track.title, "B")
+        await s.controls.options.callback(i)
         self.assertFalse(self.voice.connected)
         self.assertIsNone(s.controls)
 

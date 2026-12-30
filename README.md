@@ -109,14 +109,33 @@ Trong `/play` và `/queue`, nhập tên hoặc dán link video YouTube, YouTube 
 
 Khi dán link, chọn kết quả gần đúng hoặc gặp bài trùng tên, người gọi có 25 giây để xác nhận một trong tối đa 5 bản. Bản thu cùng tên có thể khác bản gốc. Các yêu cầu được xử lý theo thứ tự trong mỗi server.
 
-Bảng đang phát hiển thị nguồn, ảnh, album và thời lượng khi có dữ liệu, cùng 8 bài tiếp theo. **Pause**, **Resume** và **Skip** dùng quyền `/play`. **Skip** tắt lặp rồi chuyển bài. **Loop** và **Stop** dùng quyền của lệnh tương ứng. Mở lại bảng bằng `/queue` nếu các nút hết hạn sau 30 phút. Bot cần quyền nhúng liên kết (Embed Links).
+### Menu đang phát
+
+[Xem minh họa menu /play với bìa mặc định](docs/music-menu.png) · Biểu tượng và kích thước thực tế tùy giao diện Discord.
+
+Bảng hiển thị số thứ tự trong phiên, người yêu cầu, ảnh bìa lớn, tên bài, nghệ sĩ và thời lượng nếu có. Bot ưu tiên ảnh bìa của bản thu, sau đó dùng ảnh từ liên kết tra cứu hoặc [bìa Wingsbeat](music/wingsbeat.jpg). Cấp **Attach Files** cho bot để hiển thị bìa trên máy và **Embed Links** để xem bảng chi tiết. Khi các nút hết hạn sau 30 phút, dùng `/queue` để mở lại.
+
+| Nút | Chức năng |
+| --- | --- |
+| 🔀 | Trộn phần đang chờ khi có ít nhất hai bài. Bài đang phát tiếp tục bình thường. |
+| ⏮️ | Quay lại bài trước và giữ bài hiện tại ở đầu hàng chờ. Tắt khi chưa có lịch sử hoặc hàng chờ đầy. |
+| ⏸️ / ▶️ | Tạm dừng hoặc phát tiếp. |
+| ⏭️ | Bỏ qua bài hiện tại, tắt lặp và phát bài kế tiếp nếu có. |
+| 📋 | Xem riêng danh sách chờ, mỗi trang 10 bài. |
+| **Player options** | Bật/tắt lặp, phát lại từ đầu, xem chi tiết hoặc dừng và rời phòng. |
+| **Playlists** | Chọn một bài từ lịch sử phiên (tối đa 50 bài), thư viện server, FreePD hoặc Open Goldberg để thêm vào hàng chờ. |
+| **Browse** | Tìm bài theo tên hoặc liên kết để thêm vào hàng chờ. |
+| **Player** | Mở liên kết tra cứu hoặc trang nguồn. Với bài nội bộ không có liên kết, mở bảng chi tiết. |
+| ⚙️ | Ẩn/hiện bìa hoặc tên bài kế tiếp trên bảng chung trong phiên. |
+
+Trộn, xem và thêm bài dùng quyền `/queue`. Điều khiển phát, phát lại và cài đặt dùng quyền `/play`. Lặp và dừng dùng quyền `/loop` và `/stop`.
 
 Người dùng ở phòng khác chỉ có thể xem hàng chờ. Bot tự rời phòng sau khoảng 60 giây hết bài hoặc không còn người nghe. Hàng chờ tối đa 100 bài, lưu riêng cho mỗi server trong RAM và mất khi bot khởi động lại.
 
 ## Thư viện riêng của server
 
 1. Người có quyền **Quản lý máy chủ** hoặc được cấp quyền qua `/quyen` chọn `/upload`. Chỉ thêm tệp bạn có quyền chia sẻ và phát trong server. Mọi người có quyền dùng lệnh nhạc trong server có thể chọn bản thu.
-2. Đính kèm MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB và 30 phút. Discord có thể áp dụng hạn mức thấp hơn. Nếu không nhập `ten_bai_hat`, bot lấy tên tệp bỏ phần mở rộng. Có thể nhập thêm `nghe_si` và `album`.
+2. Đính kèm MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB và 30 phút. Discord có thể áp dụng hạn mức thấp hơn. Nếu không nhập `ten_bai_hat`, bot lấy tên tệp bỏ phần mở rộng. Có thể nhập thêm `nghe_si`, `album` và đính kèm `anh_bia` (JPG, PNG hoặc WebP tối đa 5 MiB và 16 triệu điểm ảnh). Bìa được lưu cùng bản thu, tính vào hạn mức của server.
 3. Vào phòng voice, dùng `/play` hoặc `/queue` và chọn bài trong gợi ý. Có thể gõ cả tên bài kèm nghệ sĩ. Không cần khóa API cho thư viện riêng.
 
 Bot kiểm tra và chuyển tệp thành Opus bằng FFmpeg. Mỗi server chứa tối đa 500 bản và 1 GiB sau chuyển đổi. Bot từ chối tệp trùng nội dung. Khi chuyển máy, tắt bot rồi sao lưu cả thư mục `music_library/` và tệp `wingsbeat.sqlite3` (bảng `music_uploads`). Hai đường dẫn này được loại khỏi Git.

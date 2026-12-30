@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import random
 import time
 from collections import deque
 from collections.abc import Callable
@@ -59,6 +60,8 @@ class Player:
         self.source = source
         self.current: Track | None = None
         self.queue: deque[Track] = deque()
+        self.history: deque[Track] = deque(maxlen=50)
+        self.position = 0
         self.looping = False
         self.voice: discord.VoiceClient | None = None
         self.idle_since = time.monotonic()
@@ -97,9 +100,38 @@ class Player:
                 raise MusicError("Hàng chờ đã đủ 100 bài.")
             self.queue.append(track)
             return len(self.queue)
+        previous = self.current
         self._play(track)
+        if previous:
+            self.history.append(previous)
+        self.position += 1
         self.looping = False
         return 0
+
+    def previous(self):
+        if not self.current or not self.history:
+            raise MusicError("Chưa có bài trước trong phiên này.")
+        if len(self.queue) >= 100:
+            raise MusicError("Hàng chờ đã đầy, không còn chỗ giữ bài hiện tại.")
+        current = self.current
+        self._play(self.history[-1])
+        self.history.pop()
+        self.queue.appendleft(current)
+        self.position -= 1
+        self.looping = False
+
+    def replay(self):
+        if not self.current:
+            raise MusicError("Chưa có bài nào đang phát.")
+        self._play(self.current)
+
+    def shuffle(self):
+        if len(self.queue) < 2:
+            raise MusicError("Cần ít nhất 2 bài trong hàng chờ để trộn.")
+        original = list(self.queue)
+        random.shuffle(self.queue)
+        if list(self.queue) == original:
+            self.queue.rotate(1)
 
     def toggle(self) -> bool:
         if not self.current:
@@ -132,6 +164,8 @@ class Player:
                 error = MusicError("Không thể phát lại.")
         if error:
             self.notify(f"Không phát được **{safe(previous.title)}**, đã bỏ qua.")
+        else:
+            self.history.append(previous)
         self.looping = False
         self.current = None
         while self.queue:
@@ -142,6 +176,7 @@ class Player:
                 log.exception("Không thể mở bài tiếp theo.")
                 self.notify(f"Đã bỏ qua **{safe(track.title)}** do lỗi phát.")
                 continue
+            self.position += 1
             if self.changed:
                 self.changed()
             else:
@@ -154,6 +189,8 @@ class Player:
     def reset(self):
         self._generation += 1
         self.queue.clear()
+        self.history.clear()
+        self.position = 0
         self.current = None
         self.looping = False
         self.empty_since = None

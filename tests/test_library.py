@@ -9,7 +9,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cogs.music import Music, music_card, reference_card
+from PIL import Image
+
+from cogs.music import Music, reference_card
+from cogs.music_panel import artwork, music_card
 from music.library import Library, MAX_UPLOAD
 from music.player import Stream
 from music.search import MusicError, NoRecording, Reference, Search, Track
@@ -85,6 +88,24 @@ class LibraryTests(unittest.IsolatedAsyncioTestCase):
                 await self.lib.upload(1, invalid)
         oversized.read.assert_not_awaited()
         self.assertFalse(self.lib.tracks(1))
+        self.assertFalse(self.root.exists())
+
+    async def test_custom_artwork_survives_restart_and_is_counted(self):
+        img = io.BytesIO()
+        Image.new("RGB", (1200, 1200), "gold").save(img, "PNG")
+        await self.lib.upload(12, attachment(), artwork=attachment("test.png", img.getvalue()))
+        song, = self.open_library().tracks(12)
+        url, files = artwork(song, True, None)
+        self.assertEqual(url, "attachment://cover.jpg")
+        self.addCleanup(files[0].close)
+        with Image.open(io.BytesIO(files[0].fp.read())) as photo:
+            self.assertEqual(photo.size, (960, 960))
+        size, = self.lib.db.execute("SELECT size FROM music_uploads WHERE guild=12").fetchone()
+        self.assertEqual(size, song.local_path.stat().st_size + song.local_path.with_suffix(".jpg").stat().st_size)
+
+    async def test_invalid_cover_does_not_write_audio(self):
+        with self.assertRaisesRegex(MusicError, "Ảnh bìa"):
+            await self.lib.upload(1, attachment(), artwork=attachment("bad.jpg", b"not an image"))
         self.assertFalse(self.root.exists())
 
     async def test_upload_command_duplicate_missing_file_and_restore(self):

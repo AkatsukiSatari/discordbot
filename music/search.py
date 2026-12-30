@@ -5,7 +5,7 @@ import os
 import re
 import time
 import unicodedata
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from difflib import get_close_matches
 from html import unescape
 from itertools import zip_longest
@@ -53,6 +53,7 @@ class Track:
     cover: str = ""
     reference: Reference | None = None
     local_path: Path | None = None
+    requester: int | None = field(default=None, compare=False)
 
 
 def media_link(query):
