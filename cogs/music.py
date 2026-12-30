@@ -204,10 +204,33 @@ class Session:
             if ticket not in self.pending:
                 raise MusicError("Đã hủy yêu cầu phát nhạc.")
 
+        def checked_room():
+            ensure_active()
+            room = self.check(interaction)
+            perms = room.permissions_for(interaction.guild.me)
+            if not (perms.view_channel and perms.connect and perms.speak):
+                raise MusicError("Bot cần quyền View Channel, Connect và Speak trong phòng này.")
+            return room
+
+        async def join():
+            room = checked_room()
+            voice = interaction.guild.voice_client
+            if not voice:
+                voice = await room.connect(timeout=15, self_deaf=True)
+                self.player.idle_since = time.monotonic()
+            ensure_active()
+            self.player.voice = voice
+            checked_room()
+            if not voice.is_connected():
+                raise MusicError("Bot chưa kết nối được với phòng thoại.")
+
         try:
             # Serialize searches and choices to preserve the incoming command order.
             async with self.requests:
                 ensure_active()
+                if not enqueue:
+                    async with self.connection:
+                        await join()
                 hits = await search.find(query, guild=interaction.guild_id, provider=provider)
                 ensure_active()
                 track = hits[0]
@@ -231,18 +254,10 @@ class Session:
                         picker.stop()
 
                 async with self.connection:
-                    ensure_active()
-                    room = self.check(interaction)
-                    perms = room.permissions_for(interaction.guild.me)
-                    if not (perms.view_channel and perms.connect and perms.speak):
-                        raise MusicError("Bot cần quyền View Channel, Connect và Speak trong phòng này.")
-                    voice = interaction.guild.voice_client
-                    if not voice:
-                        voice = await room.connect(timeout=15, self_deaf=True)
-                        self.player.idle_since = time.monotonic()
-                    ensure_active()
-                    self.check(interaction)
-                    self.player.voice = voice
+                    if enqueue:
+                        await join()
+                    else:
+                        checked_room()
                     self.text_channel = interaction.channel
                     position = self.player.submit(replace(track, requester=interaction.user.id), enqueue)
                 if position:
@@ -250,6 +265,8 @@ class Session:
                 return None
         finally:
             self.pending.discard(ticket)
+            if not enqueue and not self.player.current and self.player.voice:
+                self.player.idle_since = time.monotonic()
             if not self.pending and not interaction.guild.voice_client:
                 self.room = None
 

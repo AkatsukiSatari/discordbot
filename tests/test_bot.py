@@ -232,6 +232,44 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.room.connect.assert_awaited_once()
         self.assertEqual(self.voice.started, [A])
 
+    async def test_play_joins_before_failed_search_and_waits_for_retry(self):
+        self.guild.voice_client = None
+        async def connect(**kwargs):
+            self.guild.voice_client = self.voice
+            return self.voice
+        self.room.connect = AsyncMock(side_effect=connect)
+
+        async def missing(q, **kwargs):
+            self.assertIs(self.session.player.voice, self.voice)
+            raise MusicError("Không tìm thấy")
+
+        self.search.find.side_effect = missing
+        with self.assertRaisesRegex(MusicError, "Không tìm thấy"):
+            await self.request("Missing", False)
+        p = self.session.player
+        self.assertTrue(self.voice.connected)
+        self.assertFalse(p.expired(False, p.idle_since + 59))
+        self.assertTrue(p.expired(False, p.idle_since + 60))
+        self.search.find.side_effect = None
+        self.search.find.return_value = [A]
+        await self.request("A", False)
+        self.room.connect.assert_awaited_once()
+        self.assertEqual(p.current, A)
+
+    async def test_play_checks_voice_before_lookup_and_before_playback(self):
+        self.room.permissions_for.return_value = discord.Permissions.none()
+        with self.assertRaisesRegex(MusicError, "Speak"):
+            await self.request("A", False)
+        self.search.find.assert_not_awaited()
+        self.room.permissions_for.return_value = discord.Permissions.all()
+        async def leave(q, **kwargs):
+            self.user.voice = None
+            return [A]
+        self.search.find.side_effect = leave
+        with self.assertRaisesRegex(MusicError, "vào một phòng"):
+            await self.request("A", False)
+        self.assertFalse(self.voice.started)
+
     async def test_single_approximate_match_requires_confirmation(self):
         await self.request("A")
         self.search.find.side_effect = None
@@ -281,7 +319,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             return [song(q)]
 
         self.search.find.side_effect = slow
-        pending = asyncio.create_task(self.request("A"))
+        pending = asyncio.create_task(self.request("A", False))
         await asyncio.sleep(0)
         await self.session.disconnect(self.guild)
         gate.set()

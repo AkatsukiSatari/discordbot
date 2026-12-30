@@ -95,7 +95,7 @@ Với bình chọn cũ chưa được lưu, dán liên kết hoặc chỉ địn
 | Lệnh | Bot sẽ làm gì |
 | --- | --- |
 | `/upload tep:<tệp âm thanh> ten_bai_hat:Tên bài nghe_si:Nghệ sĩ` | Thêm bản thu vào thư viện server. Chỉ người tải lên thấy xác nhận. |
-| `/play ten_bai_hat:Attic Secrets` | Vào phòng của bạn và bắt đầu phát. Nếu đang có nhạc, bài mới thay thế bài hiện tại, tắt lặp và giữ hàng chờ. |
+| `/play ten_bai_hat:Attic Secrets` | Bot vào phòng voice của bạn trước khi tìm bài. Nếu không tìm thấy, bot tiếp tục bài đang phát hoặc chờ khoảng 60 giây để bạn thử lại. Khi phát bài mới, bot tắt lặp và giữ hàng chờ. |
 | `/queue ten_bai_hat:Aria` | Thêm vào cuối danh sách. Nếu chưa phát, bot bắt đầu ngay. |
 | `/queue` | Xem bài hiện tại, trạng thái lặp và hàng chờ. |
 | `/loop` | Bật lặp bài đang phát. Gọi lại để tắt, bot chuyển bài khi bài hiện tại kết thúc. |
