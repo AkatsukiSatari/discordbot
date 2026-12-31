@@ -105,15 +105,18 @@ Trong `/play` và `/queue`, nhập tên hoặc dán link video YouTube, YouTube 
 
 - **Tự động** ưu tiên thư viện server, sau đó tìm bản CC0 và cuối cùng tra cứu trên các dịch vụ đã cấu hình. Nếu không có kết quả chính xác, bot có thể gợi ý tên gần giống.
 - **Thư viện server** chỉ tìm trong các bản thu của server hiện tại. Dùng tên bài để tìm khi dịch vụ bên ngoài mất kết nối.
+- **Trực tuyến • CC0** tìm bản có thể phát ngay từ ba bộ nhạc công cộng, kể cả khi server chưa có tệp. Thử `/play ten_bai_hat:Attic Secrets nguon:Trực tuyến • CC0` hoặc `/queue ten_bai_hat:BWV 846 nguon:Trực tuyến • CC0`.
 - **YouTube** hoặc **Spotify** tìm thông tin theo tên trên dịch vụ đã chọn, sau đó đối chiếu với các bản có thể phát. Nếu không khớp, bot hiển thị tối đa 5 kết quả tham khảo và giữ nguyên bài đang phát.
 
-Khi dán link, chọn kết quả gần đúng hoặc gặp bài trùng tên, người gọi có 25 giây để xác nhận một trong tối đa 5 bản. Bản thu cùng tên có thể khác bản gốc. Các yêu cầu được xử lý theo thứ tự trong mỗi server.
+Khi dán link đã gắn với đúng một tệp của server, bot dùng ngay tệp đó mà không cần gọi API tra cứu. Với link chưa gắn, kết quả gần đúng hoặc bài trùng tên, người gọi có 25 giây để xác nhận một trong tối đa 5 bản. Bản thu cùng tên có thể khác bản gốc. Các yêu cầu được xử lý theo thứ tự trong mỗi server.
+
+Nếu bot chỉ tìm thấy thông tin, người gọi có quyền `/upload` có thể chọn kết quả trong menu ngay dưới thẻ tra cứu. Chọn tệp bạn có quyền chia sẻ, kiểm tra tên bài và nghệ sĩ rồi gửi. Bấm **Phát ngay** hoặc **Thêm vào hàng chờ** trong vòng 5 phút. Hai nút kiểm tra quyền `/play` và `/queue` tương ứng. Bot lưu liên kết với bản thu cho server hiện tại, kể cả sau khi khởi động lại.
 
 ### Menu đang phát
 
 [Xem minh họa menu /play với bìa mặc định](docs/music-menu.png) · Biểu tượng và kích thước thực tế tùy giao diện Discord.
 
-Bảng hiển thị số thứ tự trong phiên, người yêu cầu, ảnh bìa lớn, tên bài, nghệ sĩ và thời lượng nếu có. Bot ưu tiên ảnh bìa của bản thu, sau đó dùng ảnh từ liên kết tra cứu hoặc [bìa Wingsbeat](music/wingsbeat.jpg). Cấp **Attach Files** cho bot để hiển thị bìa trên máy và **Embed Links** để xem bảng chi tiết. Khi các nút hết hạn sau 30 phút, dùng `/queue` để mở lại.
+Bảng hiển thị số thứ tự trong phiên, người yêu cầu, ảnh bìa lớn, tên bài, nghệ sĩ và thời lượng nếu có. Bot ưu tiên ảnh bìa của bản thu, sau đó dùng ảnh từ liên kết tra cứu hoặc [bìa Wingsbeat](music/wingsbeat.jpg). Cấp **Attach Files** cho bot để hiển thị bìa trên máy và **Embed Links** để xem bảng chi tiết. Khi các nút hết hạn sau 70 phút, dùng `/queue` để mở lại.
 
 | Nút | Chức năng |
 | --- | --- |
@@ -137,7 +140,7 @@ Người dùng ở phòng khác chỉ có thể xem hàng chờ. Hàng chờ t�
 ## Thư viện riêng của server
 
 1. Người có quyền **Quản lý máy chủ** hoặc được cấp quyền qua `/quyen` chọn `/upload`. Chỉ thêm tệp bạn có quyền chia sẻ và phát trong server. Mọi người có quyền dùng lệnh nhạc trong server có thể chọn bản thu.
-2. Đính kèm MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB và 30 phút. Discord có thể áp dụng hạn mức thấp hơn. Nếu không nhập `ten_bai_hat`, bot lấy tên tệp bỏ phần mở rộng. Có thể nhập thêm `nghe_si`, `album` và đính kèm `anh_bia` (JPG, PNG hoặc WebP tối đa 5 MiB và 16 triệu điểm ảnh). Bìa được lưu cùng bản thu, tính vào hạn mức của server.
+2. Đính kèm MP3, WAV, FLAC, OGG hoặc Opus, tối đa 64 MiB và 65 phút. Discord có thể áp dụng hạn mức thấp hơn. Nếu không nhập `ten_bai_hat`, bot lấy tên tệp bỏ phần mở rộng. Có thể gắn link YouTube hoặc Spotify bằng `lien_ket`, nhập thêm `nghe_si`, `album` và đính kèm `anh_bia` (JPG, PNG hoặc WebP tối đa 5 MiB và 16 triệu điểm ảnh). Bìa được lưu cùng bản thu, tính vào hạn mức của server.
 3. Vào phòng voice, dùng `/play` hoặc `/queue` và chọn bài trong gợi ý. Có thể gõ cả tên bài kèm nghệ sĩ. Không cần khóa API cho thư viện riêng.
 
 Bot kiểm tra và chuyển tệp thành Opus bằng FFmpeg. Mỗi server chứa tối đa 500 bản và 1 GiB sau chuyển đổi. Bot từ chối tệp trùng nội dung. Khi chuyển máy, tắt bot rồi sao lưu cả thư mục `music_library/` và tệp `wingsbeat.sqlite3` (bảng `music_uploads`). Hai đường dẫn này được loại khỏi Git.
@@ -146,7 +149,7 @@ Bot kiểm tra và chuyển tệp thành Opus bằng FFmpeg. Mỗi server chứa
 
 Bot đọc danh mục [FreePD](https://github.com/0lhi/FreePD/tree/cf011c7016595833b550a88ff127f089188b25f8) và [Open Goldberg Variations](https://archive.org/details/OpenGoldbergVariations) từ Internet, giữ tên và liên kết trong bộ nhớ đến khi tắt. Chỉ khi đến lượt, FFmpeg mới mở luồng HTTPS và chuyển thành Opus.
 
-Với một số từ khóa như Bach, Prelude, Fugue hoặc BWV, bot còn tìm qua [Openverse](https://api.openverse.org/v1/) trong bộ [Open Well-Tempered Clavier](https://commons.wikimedia.org/wiki/Category:Open_Well-Tempered_Clavier) của Kimiko Ishizaka. Khi Openverse giới hạn lượt gọi, hai nguồn chính vẫn hoạt động.
+Bot cũng tra trực tiếp 48 trang bản thu của [Open Well-Tempered Clavier](https://commons.wikimedia.org/wiki/Category:Audio_files_of_Open_Well-Tempered_Clavier,_Book_1) trên Wikimedia Commons và chỉ nhận tệp Ogg có nhãn CC0 từ các trang đã chọn. Nếu danh mục này không tải được, [Openverse](https://api.openverse.org/v1/) dự phòng cho một số từ khóa như Bach, Prelude, Fugue hoặc BWV. Các nguồn có thể giới hạn lượt truy cập tạm thời.
 
 Âm thanh đến từ thư viện server và các bộ CC0 nêu trên. Link YouTube và Spotify chỉ dùng để tra cứu thông tin công khai, có hỗ trợ oEmbed khi thiếu khóa. Không hỗ trợ playlist. Gợi ý khi gõ lấy từ thư viện server và các danh mục đã lưu trong bộ nhớ, tránh gửi từng ký tự ra ngoài.
 

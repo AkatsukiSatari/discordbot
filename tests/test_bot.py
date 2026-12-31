@@ -314,6 +314,17 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.room.connect.assert_awaited_once()
         self.assertEqual(self.voice.started, [A])
 
+    async def test_upload_button_and_bound_link_skip_picker(self):
+        original = Track("1 hour", "test", "", "", source_link="https://www.youtube.com/watch?v=abcdefghijk")
+        await self.request(original, False)
+        self.search.find.assert_not_awaited()
+        self.search.find.side_effect = None
+        self.search.find.return_value = [original]
+        await asyncio.wait_for(self.request("youtu.be/abcdefghijk"), 2)
+        self.assertEqual(self.session.player.current, original)
+        self.assertEqual(list(self.session.player.queue), [original])
+        self.interaction.edit_original_response.assert_not_awaited()
+
     async def test_play_joins_before_failed_search_and_waits_for_retry(self):
         self.guild.voice_client = None
         async def connect(**kwargs):
@@ -480,7 +491,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(options[0]["autocomplete"])
                 self.assertEqual(options[1]["name"], "nguon")
                 self.assertEqual([c["value"] for c in options[1]["choices"]],
-                                 ["auto", "library", "youtube", "spotify"])
+                                 ["auto", "library", "online", "youtube", "spotify"])
             self.assertEqual(commands["upload"].parameters[0].type, discord.AppCommandOptionType.attachment)
             self.assertTrue(bot.intents.members and bot.intents.voice_states)
 

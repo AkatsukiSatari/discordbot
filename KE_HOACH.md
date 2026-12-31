@@ -20,9 +20,9 @@
 2. Kiểm tra quyền người gọi và bot, từ chối đáp án trống hoặc trùng, báo lỗi riêng cho người gọi.
 3. Đăng bình chọn gốc của Discord để nền tảng quản lý phiếu và thời hạn. Kiểm thử bằng kênh giả lập, đồng bộ lệnh và xác nhận bot online.
 
-> **Tình trạng triển khai** — Đã viết bot và kiểm thử tự động. Xem [README.md](README.md) để khởi động và kiểm tra trên Discord thật. Do Openverse trả về danh sách rỗng với bộ lọc nhạc CC0 và giới hạn lượt gọi, bản triển khai dùng FreePD và Open Goldberg làm hai nguồn chính, Openverse là nguồn bổ sung.
+> **Tình trạng triển khai** — Đã tích hợp thư viện riêng theo server và ba danh mục CC0. Xem [README.md](README.md) để khởi động và kiểm tra trên Discord thật.
 
-Bot chào thành viên mới bằng tiếng Việt và phát nhạc trong phòng thoại. Người dùng chỉ cần nhập tên bài hát. Bot tìm trên Internet mỗi khi nhận yêu cầu, không cần thư mục nhạc hay cơ sở dữ liệu bài hát có sẵn.
+Bot chào thành viên mới bằng tiếng Việt và phát nhạc trong phòng thoại. Chế độ tự động ưu tiên bản thu của server rồi tìm trong các danh mục trực tuyến.
 
 ## 1. Hành vi của bot
 
@@ -44,7 +44,7 @@ Các quy ước đề xuất cho bản đầu tiên
 ## 2. Tìm nhạc trực tuyến
 
 1. Xác nhận đã nhận lệnh ngay trên Discord. Chuẩn hóa khoảng trắng và chữ hoa, chữ thường. Giữ nguyên tiếng Việt có dấu, cho phép nhập thêm tên nghệ sĩ.
-2. Tải danh mục trực tuyến FreePD và Open Goldberg khi có yêu cầu, giữ thông tin bài trong bộ nhớ. Gọi [Openverse Audio API](https://api.openverse.org/v1/) cho các truy vấn bổ sung thuộc bộ Open Well-Tempered Clavier.
+2. Tải danh mục FreePD, Open Goldberg và Open Well-Tempered Clavier khi có yêu cầu, giữ thông tin bài trong bộ nhớ. Dùng [Openverse Audio API](https://api.openverse.org/v1/) dự phòng cho bộ thứ ba.
 3. Đối chiếu thông tin của cả tác phẩm và bản thu với nguồn gốc trước khi phát. Chỉ hỗ trợ nguồn có thể xác minh được. Bỏ qua bản ghi thiếu thông tin hoặc có thông tin mâu thuẫn vì [Openverse không đảm bảo độ chính xác của nhãn giấy phép](https://docs.openverse.org/api/reference/made_with_ov.html).
 4. Ưu tiên tên bài và nghệ sĩ khớp nhất. Nếu nhiều bản tương tự, hiển thị tối đa 5 lựa chọn cho người gọi. Khi không có bản phù hợp, báo rõ và giữ nguyên phiên phát.
 5. Lưu mã bài và nguồn vào hàng chờ. Khi đến lượt, lấy địa chỉ âm thanh còn hiệu lực từ nguồn đã xác minh. Dùng FFmpeg chuyển luồng âm thanh sang Opus để phát qua Discord. Không lưu tệp nhạc lâu dài.

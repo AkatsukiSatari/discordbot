@@ -7,15 +7,18 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from cogs.access import allowed
 from cogs.music_panel import Controls, artwork, notice
+from cogs.music_upload import RecordingMenu, UploadedSong
 from music.player import Player, safe
-from music.search import MusicError, NoRecording, Search, Track, normalize
+from music.search import MusicError, NoRecording, Search, Track, media_link, normalize
 
 log = logging.getLogger(__name__)
 EMPTY_TIMEOUT = 5 * 60
 PROVIDERS = [
     app_commands.Choice(name="Tự động", value="auto"),
     app_commands.Choice(name="Thư viện server", value="library"),
+    app_commands.Choice(name="Trực tuyến • CC0", value="online"),
     app_commands.Choice(name="YouTube • Tra cứu", value="youtube"),
     app_commands.Choice(name="Spotify • Tra cứu", value="spotify"),
 ]
@@ -249,10 +252,16 @@ class Session:
                 if not enqueue:
                     async with self.connection:
                         await join()
-                hits = await search.find(query, guild=interaction.guild_id, provider=provider)
+                if isinstance(query, Track):
+                    hits = [query]
+                    query = query.title
+                else:
+                    hits = await search.find(query, guild=interaction.guild_id, provider=provider)
                 ensure_active()
                 track = hits[0]
                 exact = normalize(query) in (normalize(track.title), normalize(track.title + " " + track.artist))
+                if not exact and track.source_link and len(hits) == 1 and media_link(query) == track.source_link:
+                    exact = True
                 duplicates = sum(normalize(t.title) == normalize(track.title) for t in hits)
                 if track.reference or not exact or duplicates > 1:
                     picker = self.picker = PickSong(hits, interaction.user.id)
@@ -310,6 +319,7 @@ class Music(commands.Cog):
     async def request(self, interaction, query, enqueue, provider="auto"):
         await interaction.response.defer(thinking=True)
         embed = None
+        view = None
         try:
             session = self.session(interaction)
             message = await session.request(interaction, query, enqueue, self.search, provider)
@@ -321,6 +331,10 @@ class Music(commands.Cog):
         except NoRecording as exc:
             message = str(exc)
             embed = reference_card(exc.reference, exc.alternatives)
+            if allowed(interaction, "upload"):
+                view = RecordingMenu(self, interaction.user.id, [exc.reference, *exc.alternatives])
+                message = ("**Chỉ tìm thấy thông tin bài hát.** Chọn kết quả bên dưới "
+                           "để thêm tệp bạn có quyền phát, rồi bấm **Phát ngay** hoặc **Thêm vào hàng chờ**.")
         except MusicError as exc:
             message = str(exc)
         except TimeoutError:
@@ -328,23 +342,33 @@ class Music(commands.Cog):
         except Exception:
             log.exception("Không thể phát nhạc.")
             message = "Không thể phát nhạc. Kiểm tra kết nối phòng thoại và FFmpeg."
-        await interaction.edit_original_response(content=message, view=None, embed=embed)
+        await interaction.edit_original_response(content=message, view=view, embed=embed)
 
     @app_commands.command(name="upload", description="Thêm bản thu bạn có quyền chia sẻ vào thư viện của server")
     @app_commands.guild_only()
-    @app_commands.describe(tep="Tệp âm thanh MP3, WAV, FLAC, OGG hoặc Opus, tối đa 25 MiB",
+    @app_commands.describe(tep="MP3, WAV, FLAC, OGG hoặc Opus, tối đa 64 MiB và 65 phút",
+                           lien_ket="Gắn bản thu với một link YouTube hoặc Spotify để phát lại bằng link đó",
                            ten_bai_hat="Bỏ trống để lấy tên tệp", nghe_si="Tên nghệ sĩ", album="Tên album",
                            anh_bia="Ảnh bìa cho bảng phát nhạc, JPG, PNG hoặc WebP tối đa 5 MiB")
     async def upload(self, interaction: discord.Interaction, tep: discord.Attachment,
                      ten_bai_hat: app_commands.Range[str, 1, 100] | None = None,
                      nghe_si: app_commands.Range[str, 1, 100] | None = None,
                      album: app_commands.Range[str, 1, 100] | None = None,
-                     anh_bia: discord.Attachment | None = None):
+                     anh_bia: discord.Attachment | None = None,
+                     lien_ket: app_commands.Range[str, 1, 512] | None = None):
+        await self.save_song(interaction, tep, ten_bai_hat, nghe_si, album, anh_bia, lien_ket)
+
+    async def save_song(self, interaction, tep, ten_bai_hat, nghe_si, album, anh_bia, lien_ket):
         await interaction.response.defer(thinking=True, ephemeral=True)
+        view = None
         try:
-            song = await self.search.library.upload(interaction.guild_id, tep, ten_bai_hat, nghe_si, album, anh_bia)
+            song = await self.search.library.upload(interaction.guild_id, tep, ten_bai_hat, nghe_si,
+                                                    album, anh_bia, link=lien_ket)
+            view = UploadedSong(self, interaction.user.id, song)
             message = (f"Đã thêm **{safe(song.title)}** · {safe(song.artist)} · {song.duration} "
-                       "vào thư viện server. Dùng `/play` hoặc `/queue` rồi chọn tên bài.")
+                       "vào thư viện server. Vào voice rồi chọn bên dưới.")
+            if song.source_link:
+                message += " Bạn cũng có thể dùng lại link này với `/play` hoặc `/queue`."
         except MusicError as exc:
             message = str(exc)
         except (discord.HTTPException, TimeoutError):
@@ -352,7 +376,8 @@ class Music(commands.Cog):
         except Exception:
             log.exception("Không thể nhập tệp âm thanh.")
             message = "Không lưu được bản thu. Kiểm tra dung lượng và quyền ghi trên máy chạy bot."
-        await interaction.edit_original_response(content=message, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.edit_original_response(content=message, view=view,
+                                                 allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name="play", description="Tìm và phát từ thư viện server hoặc danh mục CC0")
     @app_commands.guild_only()

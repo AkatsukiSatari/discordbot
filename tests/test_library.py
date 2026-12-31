@@ -15,7 +15,7 @@ from cogs.music import Music, reference_card
 from cogs.music_panel import artwork, music_card
 from music.library import Library, MAX_UPLOAD
 from music.player import Stream
-from music.search import MusicError, NoRecording, Reference, Search, Track
+from music.search import MusicError, NoRecording, Reference, Search, Track, well_tempered
 
 
 def attachment(name="test.wav", data=None):
@@ -134,6 +134,80 @@ class LibraryTests(unittest.IsolatedAsyncioTestCase):
             await self.lib.upload(1, attachment())
         self.assertEqual(list(self.root.rglob("*.ogg")), [])
 
+    async def test_linked_upload_survives_restart_without_api(self):
+        link = "https://youtu.be/abcdefghijk?t=32"
+        track = await self.lib.upload(5, attachment(), "Bản riêng", link=link)
+        self.assertEqual(track.source_link, "https://www.youtube.com/watch?v=abcdefghijk")
+        self.search.library = self.open_library()
+        self.search.metadata = AsyncMock(side_effect=MusicError("no API"))
+        self.assertEqual(await self.search.find(track.source_link, guild=5), [track])
+        self.search.metadata.assert_not_awaited()
+        with self.assertRaisesRegex(MusicError, "no API"):
+            await self.search.find(link, guild=6)
+        data = attachment()
+        with self.assertRaises(MusicError):
+            await self.lib.upload(6, data, link="https://example.org/x.mp3")
+        data.read.assert_not_awaited()
+
+    async def test_online_only_and_local_priority(self):
+        local = await self.lib.upload(5, attachment(), "Bản riêng")
+        remote = Track(local.title, "CC0", "https://example.org/a", "")
+        self.search.catalogue.return_value = [remote]
+        self.search.cache["test"] = [remote]
+        self.search.references = AsyncMock()
+        self.assertEqual(await self.search.find(local.title, 5), [local])
+        self.assertEqual(await self.search.find(local.title, 5, "online"), [remote])
+        self.assertEqual(await self.search.suggest(local.title, 5, "online"), [remote])
+        with self.assertRaisesRegex(MusicError, "CC0"):
+            await self.search.find("totally unrelated", 5, "online")
+        self.search.references.assert_not_awaited()
+
+    async def test_recording_menu_upload_and_permissions(self):
+        i = MagicMock(guild_id=17)
+        i.user.id = 50
+        i.client.store.rule.return_value = None
+        i.permissions.manage_guild = True
+        i.response.defer = AsyncMock()
+        i.response.send_modal = AsyncMock()
+        i.response.send_message = AsyncMock()
+        i.edit_original_response = AsyncMock()
+        cog = Music(MagicMock(), self.search)
+        first = Reference("https://www.youtube.com/watch?v=abcdefghijk", "10 hour", duration="10:01:31")
+        ref = Reference("https://www.youtube.com/watch?v=bcdefghijkl", "1 hour", duration="1:00:01")
+        cog.session(i).request = AsyncMock(side_effect=NoRecording(first, [ref]))
+        await cog.request(i, "1 hour", False)
+        menu = i.edit_original_response.call_args.kwargs["view"]
+        self.assertEqual([o.description for o in menu.choose.options], ["10:01:31", "1:00:01"])
+        menu.choose._values = ["1"]
+        i.user.id = 15
+        await menu.choose.callback(i)
+        i.response.send_modal.assert_not_awaited()
+        i.user.id = 50
+        await menu.choose.callback(i)
+        form = i.response.send_modal.call_args.args[0]
+        self.assertEqual(form.ref, ref)
+        self.assertEqual(form.to_dict()["components"][0]["component"]["type"], 19)
+        form.audio._values = [attachment()]
+        form.name._value = "Bản riêng"
+        i.permissions.manage_guild = False
+        await form.on_submit(i)
+        self.assertFalse(self.lib.tracks(17))
+        i.permissions.manage_guild = True
+        await form.on_submit(i)
+        track, = self.lib.tracks(17)
+        self.assertEqual(track.source_link, ref.link)
+        buttons = i.edit_original_response.call_args.kwargs["view"]
+        cog.request = AsyncMock()
+        await buttons.play.callback(i)
+        cog.request.assert_awaited_once_with(i, track, False)
+        i.client.store.rule.return_value = set()
+        i.user.roles = []
+        await buttons.queue.callback(i)
+        self.assertEqual(cog.request.await_count, 1)
+        i.client.store.rule.return_value = None
+        await buttons.queue.callback(i)
+        cog.request.assert_awaited_with(i, track, True)
+
     async def test_matching_uploaded_track_by_link(self):
         song = await self.lib.upload(1, attachment("Aria.wav"))
         link = "https://www.youtube.com/watch?v=abcdefghijk"
@@ -146,6 +220,23 @@ class LibraryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class MetadataTests(unittest.IsolatedAsyncioTestCase):
+    def test_wikimedia_only_allows_pinned_cc0_files(self):
+        url = ("https://upload.wikimedia.org/wikipedia/commons/b/b6/Kimiko_Ishizaka_-_Bach_-_"
+               "Well-Tempered_Clavier%2C_Book_1_-_01_Prelude.ogg")
+        info = {"url": url + "?utm_source=test", "extmetadata": {"LicenseShortName": {"value": "CC0"}}}
+        page = {"title": "File:Kimiko Ishizaka - Bach - Well-Tempered Clavier, Book 1 - 01 Prelude.ogg",
+                "imageinfo": [info]}
+        data = {"query": {"pages": {"39449821": page, "928": page}}}
+        song, = well_tempered(data)
+        self.assertEqual((song.title, song.url), ("Prelude", url))
+        info["url"] = url.replace("upload.wikimedia.org", "example.org")
+        with self.assertRaises(ValueError):
+            well_tempered(data)
+        info["url"] = url
+        info["extmetadata"]["LicenseShortName"]["value"] = "CC BY"
+        with self.assertRaises(ValueError):
+            well_tempered(data)
+
     def setUp(self):
         self.http = MagicMock()
         self.search = Search(self.http)

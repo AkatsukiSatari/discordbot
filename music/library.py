@@ -11,13 +11,13 @@ from pathlib import Path
 from imageio_ffmpeg import get_ffmpeg_exe
 from PIL import Image, ImageOps
 
-from music.search import MusicError, Track, normalize
+from music.search import MusicError, Track, media_link, normalize
 
 FORMATS = {".mp3": "mp3", ".wav": "wav", ".ogg": "ogg", ".opus": "ogg", ".flac": "flac"}
-MAX_UPLOAD = 25 * 1024**2
+MAX_UPLOAD = 64 * 1024**2
 MAX_BYTES = 1024**3
 MAX_TRACKS = 500
-MAX_SECONDS = 1800
+MAX_SECONDS = 65 * 60
 
 
 def convert(data: bytes, fmt: str) -> tuple[bytes, str]:
@@ -37,8 +37,10 @@ def convert(data: bytes, fmt: str) -> tuple[bytes, str]:
         raise MusicError("Không đọc được âm thanh. Kiểm tra định dạng và nội dung tệp.")
     seconds = round(int(times[-1]) / 1_000_000)
     if not 1 <= seconds <= MAX_SECONDS:
-        raise MusicError("Bản thu cần dài từ 1 giây đến 30 phút.")
-    return result.stdout, f"{seconds // 60}:{seconds % 60:02d}"
+        raise MusicError("Bản thu cần dài từ 1 giây đến 65 phút.")
+    minutes, secs = divmod(seconds, 60)
+    duration = f"{minutes}:{secs:02d}" if minutes < 60 else f"1:{minutes-60:02d}:{secs:02d}"
+    return result.stdout, duration
 
 
 def prepare_cover(raw):
@@ -82,27 +84,33 @@ class Library:
                 size INTEGER NOT NULL, PRIMARY KEY (guild,digest)
             )
         """)
+        if "source_link" not in {row[1] for row in db.execute("PRAGMA table_info(music_uploads)")}:
+            db.execute("ALTER TABLE music_uploads ADD COLUMN source_link TEXT NOT NULL DEFAULT ''")
 
     def tracks(self, guild):
         rows = self.db.execute(
-            "SELECT digest,title,artist,album,duration FROM music_uploads WHERE guild=? ORDER BY rowid DESC",
+            "SELECT digest,title,artist,album,duration,source_link FROM music_uploads WHERE guild=? ORDER BY rowid DESC",
             (guild,))
         result = []
-        for digest, title, artist, album, duration in rows:
+        for digest, title, artist, album, duration, link in rows:
             if not re.fullmatch(r"[0-9a-f]{64}", digest):
                 continue
             path = self.root / str(guild) / (digest + ".ogg")
             if path.is_file():
-                result.append(Track(title, artist, "", "", album, duration, local_path=path))
+                result.append(Track(title, artist, "", "", album, duration, local_path=path, source_link=link))
         return result
 
-    async def upload(self, guild, attachment, title=None, artist=None, album=None, artwork=None):
+    async def upload(self, guild, attachment, title=None, artist=None, album=None, artwork=None, *, link=None):
+        if link:
+            link = media_link(link)
+            if not link:
+                raise MusicError("Hãy nhập link video YouTube hoặc bài Spotify.")
         filename = Path(attachment.filename)
         fmt = FORMATS.get(filename.suffix.lower())
         if not fmt:
             raise MusicError("Chọn tệp MP3, WAV, FLAC, OGG hoặc Opus.")
         if not 0 < attachment.size <= MAX_UPLOAD:
-            raise MusicError("Tệp trống hoặc vượt quá 25 MiB.")
+            raise MusicError("Tệp trống hoặc vượt quá 64 MiB.")
         if artwork and not 0 < artwork.size <= 5 * 1024**2:
             raise MusicError("Ảnh bìa trống hoặc vượt quá 5 MiB.")
         title = " ".join((title or filename.stem).split())
@@ -141,10 +149,12 @@ class Library:
                 await asyncio.to_thread(save_audio, path, audio, cover)
                 with self.db:
                     self.db.execute(
-                        "INSERT OR REPLACE INTO music_uploads VALUES(?,?,?,?,?,?,?)",
-                        (guild, digest, title, artist, album, duration, size))
+                        """INSERT OR REPLACE INTO music_uploads
+                           (guild,digest,title,artist,album,duration,size,source_link)
+                           VALUES(?,?,?,?,?,?,?,?)""",
+                        (guild, digest, title, artist, album, duration, size, link or ""))
             except (OSError, sqlite3.Error):
                 path.unlink(missing_ok=True)
                 path.with_suffix(".jpg").unlink(missing_ok=True)
                 raise
-            return Track(title, artist, "", "", album, duration, local_path=path)
+            return Track(title, artist, "", "", album, duration, local_path=path, source_link=link or "")

@@ -7,7 +7,7 @@ from collections.abc import Callable
 import discord
 from imageio_ffmpeg import get_ffmpeg_exe
 
-from music.search import MusicError, Track
+from music.search import MusicError, Track, USER_AGENT
 
 log = logging.getLogger(__name__)
 
@@ -18,7 +18,9 @@ class Stream(discord.FFmpegOpusAudio):
     def __init__(self, track: Track):
         self.frames = 0
         source = track.url
-        options = "-nostdin -protocol_whitelist https,tls,tcp -rw_timeout 10000000 -tls_verify 1"
+        # Sequential HTTPS avoids premature EOF on Ogg hosts with partial range responses.
+        options = ("-nostdin -protocol_whitelist https,tls,tcp -rw_timeout 10000000 "
+                   f'-tls_verify 1 -seekable 0 -user_agent "{USER_AGENT}"')
         if track.local_path is not None:
             if not track.local_path.is_file():
                 raise MusicError("Bản thu đã bị gỡ khỏi thư viện server.")

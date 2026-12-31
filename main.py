@@ -14,7 +14,7 @@ from cogs.polls import Polls
 from cogs.access import Access, AccessTree
 from storage import Store
 from cogs.welcome import Welcome
-from music.search import Search
+from music.search import Search, USER_AGENT
 from music.library import Library
 
 log = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ class MusicBot(commands.Bot):
             self.save_on_login = False
         self.web = aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=12),
-            headers={"User-Agent": "DiscordMusicBot/1.0 (public domain music search; discord.py)"},
+            headers={"User-Agent": USER_AGENT},
         )
         if self.intents.members:
             await self.add_cog(Welcome())

@@ -110,6 +110,7 @@ class Playlists(PrivateMenu):
         discord.SelectOption(label="Thư viện server", value="library"),
         discord.SelectOption(label="FreePD", value="freepd"),
         discord.SelectOption(label="Open Goldberg Variations", value="goldberg"),
+        discord.SelectOption(label="Open Well-Tempered Clavier", value="clavier"),
     ])
     async def pick(self, i, menu):
         key = i.data["values"][0]
@@ -121,8 +122,11 @@ class Playlists(PrivateMenu):
         elif key == "library":
             tracks = search.local(i.guild_id)
         else:
-            tracks = [t for t in await search.catalogue()
-                      if t.artist.startswith("FreePD") == (key == "freepd")]
+            def collection(t):
+                if t.artist.startswith("FreePD"):
+                    return "freepd"
+                return "clavier" if "Clavier" in t.album else "goldberg"
+            tracks = [t for t in await search.catalogue() if collection(t) == key]
         if not tracks or self.playback_id != self.session.playback_id:
             await i.followup.send("Danh sách đang trống hoặc phiên phát đã kết thúc.", ephemeral=True)
             return
@@ -204,7 +208,7 @@ def music_card(player):
 
 class Controls(ui.LayoutView):
     def __init__(self, session, image_url, note=None):
-        super().__init__(timeout=1800)
+        super().__init__(timeout=70 * 60)
         self.session = session
         p = session.player
         track = self.track = p.current
@@ -244,7 +248,7 @@ class Controls(ui.LayoutView):
         ])
         self.options.callback = self.select_option
         box.add_item(ui.ActionRow(self.options))
-        link = track.reference.link if track.reference else track.page
+        link = track.reference.link if track.reference else track.source_link or track.page
         external = (ui.Button(label="Player", url=link) if link else
                     self.button("details", None, "Player"))
         box.add_item(ui.ActionRow(

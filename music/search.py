@@ -15,9 +15,22 @@ from urllib.parse import quote, parse_qs, urlsplit
 import aiohttp
 
 log = logging.getLogger(__name__)
+USER_AGENT = "Wingsbeat/1.0 (https://github.com/AkatsukiSatari/discordbot)"
 REV = "cf011c7016595833b550a88ff127f089188b25f8"
 FREEPD = f"https://api.github.com/repos/0lhi/FreePD/git/trees/{REV}?recursive=1"
 GOLDBERG = "https://archive.org/metadata/OpenGoldbergVariations"
+# Wikimedia Commons, Open Well-Tempered Clavier, Book 1. Only these Ogg pages.
+WTC_IDS = (
+    39449821, 39464160, 39464911, 39464910, 39464909, 39464912, 39464913, 39464914,
+    39464916, 39464917, 39464918, 39464919, 39464921, 39464920, 39464924, 39464922,
+    39464923, 39464925, 39464929, 39464926, 39464928, 39464930, 39464932, 39464933,
+    39464934, 39464935, 39464936, 39464938, 39464937, 39464939, 39464941, 39464940,
+    39464942, 39464946, 39464944, 39464945, 39464947, 39464949, 39464948, 39464951,
+    39464950, 39464952, 39464954, 39464956, 39464955, 39464957, 39464958, 39464959,
+)
+WTC = ("https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo"
+       "&iiprop=url%7Cextmetadata&iiextmetadatafilter=LicenseShortName&pageids="
+       + "%7C".join(map(str, WTC_IDS)))
 
 
 class MusicError(Exception):
@@ -54,6 +67,7 @@ class Track:
     reference: Reference | None = None
     local_path: Path | None = None
     requester: int | None = field(default=None, compare=False)
+    source_link: str = ""
 
 
 def media_link(query):
@@ -90,6 +104,9 @@ def clean_title(title):
 
 
 def match_reference(ref, tracks):
+    linked = [replace(t, reference=ref) for t in tracks if t.source_link and t.source_link == ref.link]
+    if linked:
+        return linked[:5]
     clean = clean_title(ref.title)
     keys = [normalize(clean)] + [normalize(p) for p in re.split(r"\s+[-–—|]\s+", clean)]
     hits = []
@@ -150,6 +167,31 @@ def goldberg(data: dict) -> list[Track]:
                                   "KimikoIshizaka-J.s.Bach--open-GoldbergVariations"))
         and f["name"].endswith(".mp3") and "/" not in f["name"]
     ]
+
+
+def well_tempered(data):
+    pages = data["query"]["pages"]
+    tracks = []
+    prefix = "File:Kimiko Ishizaka - Bach - Well-Tempered Clavier, Book 1 - "
+    for page_id in WTC_IDS:
+        page = pages.get(str(page_id), {})
+        title = page.get("title", "")
+        if not title.startswith(prefix) or not title.endswith(".ogg"):
+            continue
+        for info in page.get("imageinfo", []):
+            license_name = info.get("extmetadata", {}).get("LicenseShortName", {}).get("value")
+            url = info.get("url", "").partition("?")[0]
+            if license_name != "CC0" or not re.fullmatch(
+                    r"https://upload\.wikimedia\.org/wikipedia/commons/[a-f0-9]/[a-f0-9]{2}/"
+                    r"Kimiko_Ishizaka_-_Bach_-_Well-Tempered_Clavier%2C_Book_1_-_[\w%.-]+\.ogg", url):
+                continue
+            name = re.sub(r"^\d+ ", "", title[len(prefix):-4])
+            tracks.append(Track(name, "Bach · Kimiko Ishizaka", url,
+                                f"https://commons.wikimedia.org/?curid={page_id}",
+                                "Open Well-Tempered Clavier, Book 1"))
+    if not tracks:
+        raise ValueError("Không xác nhận được các bản thu CC0 trên Wikimedia")
+    return tracks
 
 
 def rank(query: str, tracks: list[Track]) -> list[Track]:
@@ -336,6 +378,7 @@ class Search:
         async with self.lock:
             results = await asyncio.gather(
                 self._catalogue(FREEPD, freepd), self._catalogue(GOLDBERG, goldberg),
+                self._catalogue(WTC, well_tempered),
                 return_exceptions=True,
             )
         tracks = []
@@ -354,7 +397,7 @@ class Search:
             return []
         if provider in ("youtube", "spotify"):
             return []  # Avoid remote searches on every keystroke.
-        local = self.local(guild)
+        local = [] if provider == "online" else self.local(guild)
         hits = rank(query, local) if normalize(query) else local[:5]
         if provider == "library" or hits:
             return hits
@@ -387,8 +430,11 @@ class Search:
         if not normalize(query):
             raise MusicError("Hãy nhập tên bài hát.")
         link = media_link(query)
-        local = self.local(guild)
+        local = [] if provider == "online" else self.local(guild)
         if link:
+            linked = [t for t in local if t.source_link == link]
+            if linked:
+                return linked[:5]
             ref = await self.metadata(link)
             query = ref.title
             hits = match_reference(ref, local)
@@ -410,14 +456,16 @@ class Search:
         if remote and not refs:
             raise MusicError("Dịch vụ tra cứu không tìm thấy bài nào. Thử tên khác hoặc dán link.")
         tracks = local + await self.catalogue()
-        if set(normalize(query).split()) & {"bach", "kimiko", "ishizaka", "bwv",
-                                            "prelude", "fugue", "clavier"}:
+        if WTC not in self.cache and set(normalize(query).split()) & {
+                "bach", "kimiko", "ishizaka", "bwv", "prelude", "fugue", "clavier"}:
             try:
                 tracks.extend(await self._openverse(query))
             except (aiohttp.ClientError, TimeoutError, ValueError, KeyError):
                 log.warning("Openverse chưa sẵn sàng.", exc_info=True)
         if link:
             matches = match_reference(ref, tracks)
+            if not matches and provider == "online":
+                raise MusicError("Không có bản CC0 khớp liên kết này. Hãy thử nguồn Tự động.")
             if not matches:
                 raise NoRecording(ref)
             return matches
@@ -425,6 +473,10 @@ class Search:
             hits = rank(query, tracks) or similar(query, tracks)
             if hits:
                 return hits
+            if provider == "online":
+                if not tracks:
+                    raise MusicError("Chưa kết nối được kho CC0. Thử lại sau.")
+                raise MusicError("Kho CC0 chưa có bài này. Hãy thử nguồn Tự động hoặc /upload.")
             refs = await self.references(query, provider)
         hits = {}
         for ref in refs:
