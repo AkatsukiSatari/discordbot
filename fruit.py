@@ -10,6 +10,8 @@ from market import TradeError
 ROOT = Path(__file__).resolve().parent
 TIERS = {"Common": "#878787", "Uncommon": "#2ea8ca", "Epic": "#692acc",
          "Legendary": "#e430e3", "Mythical": "#e54749"}
+NEXT_TIER = dict(zip(TIERS, tuple(TIERS)[1:]))
+UPGRADE_COUNT = 8
 MAX_MONEY = 2**63 - 1
 DAY = 86400
 
@@ -42,15 +44,15 @@ def load_catalog():
 CATALOG = load_catalog()
 
 
-def parse_items(text):
-    """A trade accepts up to five distinct names with optional *quantity."""
+def parse_items(text, *, limit=5):
+    """Read distinct names with optional *quantity."""
     items = {}
     for part in text.split(","):
         raw, sep, count = part.partition("*")
         key = " ".join(raw.replace("_", " ").split()).casefold()
         name = next((n for n in CATALOG if n.casefold() == key), None)
-        if not name or name in items or len(items) >= 5:
-            raise TradeError("Nhập tối đa 5 tên khác nhau, ví dụ Rocket*2, Spin, Dragon East.")
+        if not name or name in items or len(items) >= limit:
+            raise TradeError(f"Nhập tối đa {limit} tên khác nhau, ví dụ Rocket*2, Spin, Dragon East.")
         if sep and not re.fullmatch(r"[1-9][0-9]{0,5}", count.strip()):
             raise TradeError("Số lượng phải từ 1 đến 999999.")
         items[name] = int(count.strip()) if sep else 1
@@ -174,6 +176,37 @@ class Collection:
         items = self.inventory(guild, user)
         keys = sorted(items, key=lambda n: (-(self.catalog[n].price or 0), n))
         return {k: items[k] for k in keys[:5]}
+
+    def materials(self, guild, user):
+        groups = {tier: {} for tier in NEXT_TIER}
+        for name, (qty, sale, trade) in self.inventory(guild, user).items():
+            tier = self.catalog[name].tier
+            free = qty - sale - trade
+            if tier in groups and free > 0:
+                groups[tier][name] = free
+        return groups
+
+    def check_upgrade(self, guild, user, items, target):
+        if (not items or any(n not in self.catalog or type(q) is not int or q <= 0
+                             for n, q in items.items()) or sum(items.values()) != UPGRADE_COUNT):
+            raise TradeError(f"Cần đúng {UPGRADE_COUNT} fruit cùng tier.")
+        tiers = {self.catalog[n].tier for n in items}
+        if len(tiers) != 1:
+            raise TradeError("Không thể ghép fruit khác tier.")
+        tier = tiers.pop()
+        if tier not in NEXT_TIER:
+            raise TradeError("Mythical là tier cao nhất, không thể nâng thêm.")
+        if target not in self.catalog or self.catalog[target].tier != NEXT_TIER[tier]:
+            raise TradeError(f"Chỉ có thể nâng {tier} lên {NEXT_TIER[tier]}.")
+        self._available(guild, user, items, int(time.time()))
+
+    def upgrade(self, guild, user, items, target, request):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.check_upgrade(guild, user, items, target)
+            self._record(request, guild, user, "upgrade", {"used": items, "received": target}, int(time.time()))
+            self._credit(guild, user, {n: -q for n, q in items.items()})
+            self._credit(guild, user, {target: 1})
 
     def _available(self, guild, user, items, now):
         stock = self.inventory(guild, user, now=now)

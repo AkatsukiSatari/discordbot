@@ -11,11 +11,14 @@ Mở `/market menu` để tạo ví cho server hiện tại. Ký hiệu **$** l�
 | `/bloxfruit gacha` | Xem danh mục Common Chest. Chọn **Danh sách** để xem giá trị từng loại. **Tỷ lệ bộ sưu tập** cho biết số mẫu của mỗi tier trên tổng số mẫu. |
 | `/random common` | Xem ảnh động minh họa miễn phí trong bộ 44 fruit. Ví và kho giữ nguyên. |
 | `/storage fruit` | Xem tổng số lượng, tier, đơn giá, số đang rao bán và số đang giữ cho trao đổi. |
+| `/upgrade fruit` hoặc `/upgarde fruit` | Ghép 8 trái cùng tier, có thể khác loại, để nhận 1 trái tự chọn ở tier kế tiếp. Cũng mở được từ nút **Nâng cấp 8 → 1** trong kho. |
 | `/trade` | Đăng đề nghị cho cả server. Nhập hai danh sách, mỗi bên tối đa 5 loại. Ví dụ `Rocket*2, Spin`. Bên cao hơn có tổng giá trị tối đa bằng 150% bên thấp hơn. |
 | `/ah sell fruit` | Vào chợ, chọn **Đăng bán**, nhập một loại fruit và giá cả lô. Ví dụ `Rocket*2` với giá `50000` nghĩa là người mua nhận cả hai trái với tổng giá $50.000. |
 | `/show mytop` | Chia sẻ tối đa 5 loại có đơn giá cao nhất vào kênh hiện tại. Nút **Top 5** trong menu cho xem riêng. |
 
 Danh mục chỉ để tra cứu. Bản này không bán hộp, không bán lẻ từ bot và chưa có cơ chế cấp fruit ban đầu. Chợ và trao đổi chỉ áp dụng cho vật phẩm có sẵn trong kho.
+
+Thứ tự nâng cấp là **Common → Uncommon → Epic → Legendary → Mythical**. Mythical là bậc cuối. Bot loại các trái đang rao bán hoặc giữ cho trao đổi, sau đó gợi ý 8 trái giá thấp nhất trong tier đã chọn. Bạn có thể sửa danh sách, ví dụ `Rocket*5, Spin*3`, rồi kiểm tra trái nhận và xác nhận. Thao tác không trừ $ và không hoàn tác được. Hai cách viết lệnh cùng dùng quyền `/upgrade` trong `/quyen`.
 
 Tin chợ và đề nghị trao đổi hiển thị cho mọi người có quyền trong cùng server. Chọn **Tin của tôi** để gỡ sớm. Sau 24 giờ, fruit tự khả dụng trở lại, kể cả khi bot tắt. Tổng số trong kho bao gồm cả phần đang giữ cho tin. Khi nhiều người cùng xác nhận một tin, chỉ một giao dịch được ghi nhận.
 
@@ -73,7 +76,7 @@ Quản trị viên mở `/quyen` và chọn `/market` để quản lý quyền c
 
 Quản trị viên có quyền **Administrator** gõ `/quyen` rồi nhấn Enter để mở menu riêng. Không cần nhập tham số.
 
-1. Chọn một trong các lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`, `/upload`, `/bloxfruit`, `/random`, `/storage`, `/trade`, `/ah`, `/show`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
+1. Chọn một trong các lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`, `/upload`, `/bloxfruit`, `/random`, `/storage`, `/trade`, `/ah`, `/show`, `/upgrade`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
 2. Trong ô **Đối tượng**, chọn tối đa 25 thành viên và vai trò cùng lúc. Ví dụ, chọn cả vai trò Điều hành, An và Bình.
 3. Nhấn **Thêm** hoặc **Gỡ** để lưu ngay. Có thể lặp lại nhiều lượt. Mục trùng không được thêm hai lần. Đổi lệnh sẽ bỏ phần đang chọn chưa lưu.
 4. Để khôi phục mặc định, nhấn **Đặt lại** rồi **Xác nhận đặt lại**. Nhấn **Đóng** khi xong. Menu hết hạn sau 5 phút không thao tác.

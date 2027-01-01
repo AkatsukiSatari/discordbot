@@ -57,7 +57,9 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
                 await bot.sync_guild_commands(discord.Object(id=999))
                 await bot.sync_guild_commands(guild)
             bot.tree.sync.assert_awaited_once_with(guild=guild)
-            self.assertEqual(len(bot.tree.get_commands(guild=guild)), 15)
+            self.assertEqual(len(bot.tree.get_commands(guild=guild)), 17)
+            for alias in ("upgrade", "upgarde"):
+                self.assertIs(bot.tree.get_command(alias, guild=guild).get_command("fruit").binding, bot.fruits)
             self.assertEqual(bot.tree.get_command("ah", guild=guild).get_command("sell")
                              .get_command("fruit").qualified_name, "ah sell fruit")
             self.assertIsNotNone(bot.tree.get_command("upload", guild=guild))

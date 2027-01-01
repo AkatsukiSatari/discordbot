@@ -161,6 +161,69 @@ class CollectionTests(unittest.TestCase):
             db.validate_trade({"Magnet":1}, {"Control":1, "Rocket":1})
 
 
+    def test_upgrade_each_tier_persists_without_cash_changes(self):
+        db = Collection(self.store.db)
+        routes = [("Rocket","Ice"),("Ice","Light"),("Light","Portal"),("Portal","Dragon North")]
+        with db.db:
+            db._credit(1,11,{n:8 for n,_ in routes})
+        for req,(source,target) in enumerate(routes,1):
+            db.upgrade(1,11,{source:8},target,req)
+        self.store.close()
+        self.setup_db()
+        db = Collection(self.store.db)
+        self.assertEqual(db.inventory(1,11), {n:[1,0,0] for _,n in routes})
+        self.assertEqual(db.cash(1,11), CAPITAL)
+        self.assertEqual(self.market.fruit_flow(1,11), 0)
+
+    def test_upgrade_rechecks_materials_and_rolls_back(self):
+        db = Collection(self.store.db)
+        with db.db:
+            db._credit(1,11,{"Spin":3,"Rocket":5})
+        parts = {"Spin":3,"Rocket":5}
+        db.check_upgrade(1,11,parts,"Ice")
+        db.post(1,11,{"Rocket":1},1,price=10)
+        db.post(1,11,{"Spin":1},2,want={"Rocket":1})
+        self.assertEqual(db.materials(1,11)["Common"], {"Spin":2,"Rocket":4})
+        with self.assertRaises(TradeError):
+            db.upgrade(1,11,parts,"Ice",3)
+        for offer in db.offers(1,None):
+            db.settle(1,11,offer,10+offer.id,cancel=True)
+        db.db.execute("""CREATE TRIGGER no_ice BEFORE UPDATE ON fruit_inventory
+                         WHEN NEW.name='Ice' BEGIN SELECT RAISE(ABORT,'test'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.upgrade(1,11,parts,"Ice",4)
+        self.assertEqual(db.materials(1,11)["Common"], parts)
+        db.db.execute("DROP TRIGGER no_ice")
+        db.upgrade(1,11,parts,"Ice",4)
+        self.assertEqual(db.inventory(1,11), {"Ice":[1,0,0]})
+
+    def test_invalid_upgrades_and_duplicate_confirmation(self):
+        db = Collection(self.store.db)
+        with db.db:
+            db._credit(1,11,{"Rocket":16,"Ice":4,"Magnet":8})
+        for parts,target in [({"Rocket":7},"Ice"), ({"Rocket":9},"Ice"), ({"Rocket":8},"Light"),
+                             ({"Rocket":8},"Blade"), ({"Magnet":8},"Kitsune"),
+                             ({"Rocket":4,"Ice":4},"Light"), ({"Rocket":8},"unknown"),
+                             ({"Rocket":9,"Blade":-1},"Ice"), ({"Rocket":8.0},"Ice")]:
+            with self.assertRaises(TradeError):
+                db.upgrade(1,11,parts,target,1)
+        for g,u in [(2,11),(1,12)]:
+            with self.assertRaises(TradeError):
+                db.upgrade(g,u,{"Rocket":8},"Ice",1)
+        db.upgrade(1,11,{"Rocket":8},"Ice",1)
+        with self.assertRaises(TradeError):
+            db.upgrade(1,11,{"Rocket":8},"Ice",1)
+        self.assertEqual(db.inventory(1,11), {"Rocket":[8,0,0],"Ice":[5,0,0],"Magnet":[8,0,0]})
+
+    def test_eight_distinct_legendary_materials(self):
+        parts = parse_items("Spider, Quake, Sound, Love, Pain, Creation, Portal, Phoenix", limit=8)
+        db = Collection(self.store.db)
+        with db.db:
+            db._credit(1,11,parts)
+        db.upgrade(1,11,parts,"Kitsune",9)
+        self.assertEqual(db.inventory(1,11), {"Kitsune":[1,0,0]})
+
+
 class MenuTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         store = Store(":memory:")
@@ -182,7 +245,7 @@ class MenuTests(unittest.IsolatedAsyncioTestCase):
         return self.i.edit_original_response.call_args.kwargs["view"]
 
     async def test_fallback_and_access(self):
-        for cmd in ("random","bloxfruit","storage","trade","ah","show"):
+        for cmd in ("random","bloxfruit","storage","trade","ah","show","upgrade"):
             await self.cog.open(self.i,cmd,fresh=True)
             if cmd == "show":
                 self.assertIsNone(self.view())
@@ -229,6 +292,33 @@ class MenuTests(unittest.IsolatedAsyncioTestCase):
         await form.on_submit(i)
         await self.view().children[0].callback(i)
         self.assertEqual(self.cog.db.inventory(7,8)["Blade"], [1,1,0])
+
+    async def test_upgrade_modal_confirm_and_alias_permissions(self):
+        from cogs.access import allowed
+        i = self.i
+        i.user.roles = []
+        i.client.store.rule.return_value = set()
+        self.assertFalse(allowed(i,"upgarde"))
+        i.client.store.rule.assert_called_with(7,"upgrade")
+        i.client.store.rule.return_value = None
+        with self.cog.db.db:
+            self.cog.db._credit(7,8,{"Rocket":5,"Spin":4,"Blade":2})
+        await self.cog.upgrade_alias.callback(self.cog, i)
+        menu = self.view().children[0]
+        self.assertEqual([o.value for o in menu.options], ["Common"])
+        menu._values = ["Common"]
+        await menu.callback(i)
+        targets = self.view().children[0]
+        self.assertEqual({CATALOG[o.value].tier for o in targets.options},{"Uncommon"})
+        targets._values = ["Ice"]
+        await targets.callback(i)
+        form = i.response.send_modal.call_args.args[0]
+        self.assertEqual(form.ingredients.default,"Rocket*5, Spin*3")
+        form.ingredients._value = "Rocket*4, Spin*4"
+        await form.on_submit(i)
+        self.assertEqual(self.cog.db.inventory(7,8)["Rocket"][0],5)
+        await self.view().children[0].callback(i)
+        self.assertEqual(self.cog.db.inventory(7,8),{"Rocket":[1,0,0],"Blade":[2,0,0],"Ice":[1,0,0]})
 
     async def test_art(self):
         self.assertEqual(len(CATALOG),44)

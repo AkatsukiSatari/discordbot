@@ -3,10 +3,12 @@ from discord import app_commands
 from discord.ext import commands
 
 COMMANDS = ("poll", "endpoll", "market", "play", "queue", "loop", "stop", "upload",
-            "bloxfruit", "storage", "random", "trade", "ah", "show")
+            "bloxfruit", "storage", "random", "trade", "ah", "show", "upgrade")
 
 
 def allowed(interaction, command):
+    if command == "upgarde":
+        command = "upgrade"
     if not interaction.guild_id:
         return False
     if command == "quyen":

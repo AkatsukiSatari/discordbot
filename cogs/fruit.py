@@ -11,14 +11,14 @@ from discord.ext import commands
 
 import fruit_art as art
 from cogs.access import allowed
-from fruit import CATALOG, TIERS, Collection, describe, money, parse_items
+from fruit import CATALOG, NEXT_TIER, TIERS, UPGRADE_COUNT, Collection, describe, money, parse_items
 from market import TradeError
 
 log = logging.getLogger(__name__)
 GOLD = 0xFFCB68
 PAGE = 7
 NAMES = {"bloxfruit": "Bộ sưu tập", "storage": "Kho fruit", "trade": "Trao đổi",
-         "ah": "Chợ fruit", "show": "Top 5", "random": "Xem ảnh"}
+         "ah": "Chợ fruit", "show": "Top 5", "random": "Xem ảnh", "upgrade": "Nâng cấp"}
 
 
 def card(title, body="", color=GOLD):
@@ -151,6 +151,28 @@ class Menu(ui.View):
         await present(i, embed, view, (art.table, (title, names), "catalog.png"))
         self.stop()
 
+    async def choose_upgrade(self, i, tier):
+        free = self.db.materials(self.gid, self.owner)[tier]
+        if sum(free.values()) < UPGRADE_COUNT:
+            raise TradeError("Kho vừa thay đổi. Hãy cập nhật lại bảng nâng cấp.")
+        higher = NEXT_TIER[tier]
+        view = Menu(self.cog, i, "upgrade")
+        targets = [f for f in CATALOG.values() if f.tier == higher]
+
+        async def choose(click, name):
+            await click.response.send_modal(UpgradeForm(view, free, name))
+
+        view.select(f"Chọn 1 fruit {higher} muốn nhận", [
+            discord.SelectOption(label=f.name, value=f.name, description=money(f.price))
+            for f in targets], choose)
+        view.button("Chọn lại tier", lambda x: self.cog.open(x, "upgrade"), 1)
+        view.nav()
+        embed = card(f"{tier} → {higher}", f"**Có thể dùng**\n{describe(free)}\n\n"
+                     "Chọn trái muốn nhận rồi kiểm tra hoặc sửa danh sách 8 trái dùng để ghép.",
+                     int(TIERS[higher][1:], 16))
+        await present(i, embed, view)
+        self.stop()
+
     async def offer_detail(self, i, offer):
         mine = offer.owner == self.owner
         if offer.want:
@@ -167,6 +189,48 @@ class Menu(ui.View):
         await self.confirm(i, NAMES[self.cmd], text, settle,
                            "Gỡ tin" if mine else ("Đồng ý đổi" if offer.want else "Mua cả lô"),
                            lambda x: self.cog.open(x, self.cmd))
+
+
+class UpgradeForm(ui.Modal):
+    def __init__(self, origin, free, target):
+        super().__init__(title=f"Nâng cấp thành {target}", timeout=300)
+        self.origin, self.target = origin, target
+        remaining = UPGRADE_COUNT
+        parts = []
+        for name in sorted(free, key=lambda n: (CATALOG[n].price or 0, n)):
+            used = min(remaining, free[name])
+            parts.append(f"{name}*{used}")
+            remaining -= used
+            if not remaining:
+                break
+        self.ingredients = ui.TextInput(default=", ".join(parts), max_length=350,
+                                        style=discord.TextStyle.paragraph)
+        self.add_item(ui.Label(text="8 fruit sẽ bị trừ",
+                               description="Gợi ý ưu tiên trái giá thấp. Sửa theo mẫu Rocket*5, Spin*3.",
+                               component=self.ingredients))
+
+    async def on_submit(self, i):
+        v = self.origin
+        if not await v.interaction_check(i):
+            return
+        try:
+            items = parse_items(self.ingredients.value, limit=UPGRADE_COUNT)
+            v.db.check_upgrade(v.gid, v.owner, items, self.target)
+        except TradeError as exc:
+            await error(i, str(exc))
+            return
+
+        def apply(request):
+            v.db.upgrade(v.gid, v.owner, items, self.target, request)
+            return f"Đã ghép thành công 1 {self.target} · {CATALOG[self.target].tier}."
+
+        total = sum((CATALOG[n].price or 0) * qty for n, qty in items.items())
+        fruit = CATALOG[self.target]
+        await v.confirm(i, "Xác nhận nâng cấp",
+                        f"**Trừ khỏi kho** · {money(total)}\n{describe(items)}\n\n"
+                        f"**Nhận** · 1 {fruit.name} · {fruit.tier} · {money(fruit.price)}\n"
+                        "Giá trị chỉ để tham khảo. Ví $ giữ nguyên. Không thể hoàn tác.",
+                        apply, "Ghép 8 → 1", lambda x: v.cog.open(x, "upgrade"))
 
 
 class PostForm(ui.Modal):
@@ -249,8 +313,31 @@ class FruitCog(commands.Cog):
                          int(TIERS[f.tier][1:], 16))
             picture = (art.showcase, (name,), "illustration.gif")
             view.button("Xem ảnh khác", lambda x: self.open(x, "random"), 1)
+        elif cmd == "upgrade":
+            groups = self.db.materials(gid, uid)
+            options = []
+            embed = card("Nâng cấp fruit · 8 → 1",
+                         "Dùng 8 trái cùng tier, có thể khác loại. Chọn đúng 1 trái tier kế tiếp. "
+                         "Trái đang rao bán hoặc chờ đổi được giữ nguyên.")
+            for tier, items in groups.items():
+                count = sum(items.values())
+                route = f"{tier} → {NEXT_TIER[tier]}"
+                status = f"{count} trái khả dụng"
+                if count >= UPGRADE_COUNT:
+                    options.append(discord.SelectOption(label=route, value=tier, description=status))
+                    status += f" · đủ ghép {count // UPGRADE_COUNT} lần"
+                else:
+                    status += f" · thiếu {UPGRADE_COUNT-count}"
+                embed.add_field(name=route, value=status, inline=False)
+            embed.set_footer(text="Mythical là tier cao nhất • Nâng cấp không tốn $")
+            if options:
+                view.select("Chọn tier nguyên liệu", options, view.choose_upgrade)
+            view.button("Cập nhật", lambda x: self.open(x, "upgrade"), 1)
         elif cmd in ("storage", "show"):
             top = cmd == "show"
+            if not top:
+                view.button("Nâng cấp 8 → 1", lambda x: self.open(x, "upgrade"), 1,
+                            style=discord.ButtonStyle.primary)
             stock = self.db.top(gid, uid) if top else self.db.inventory(gid, uid)
             names, page, pages = page_slice([n for n in (stock if top else CATALOG) if n in stock], page)
             title = "Top 5 fruit theo đơn giá" if top else f"Kho fruit · {len(stock)} loại"
@@ -318,6 +405,8 @@ class FruitCog(commands.Cog):
     bloxfruit = app_commands.Group(name="bloxfruit", description="Bộ sưu tập fruit", guild_only=True)
     random_group = app_commands.Group(name="random", description="Xem ảnh fruit miễn phí", guild_only=True)
     storage = app_commands.Group(name="storage", description="Kho đồ cá nhân", guild_only=True)
+    upgrade = app_commands.Group(name="upgrade", description="Nâng cấp fruit", guild_only=True)
+    upgarde = app_commands.Group(name="upgarde", description="Tên khác của /upgrade", guild_only=True)
     ah = app_commands.Group(name="ah", description="Chợ trong server", guild_only=True)
     sell = app_commands.Group(name="sell", description="Đăng bán trong server", parent=ah)
     show = app_commands.Group(name="show", description="Khoe bộ sưu tập", guild_only=True)
@@ -333,6 +422,14 @@ class FruitCog(commands.Cog):
     @storage.command(name="fruit", description="Xem kho cá nhân và số fruit đang rao bán, trao đổi")
     async def inventory(self, i: discord.Interaction):
         await self.open(i, "storage", fresh=True)
+
+    @upgrade.command(name="fruit", description="Ghép 8 fruit cùng tier thành 1 fruit ở tier kế tiếp")
+    async def upgrade_fruit(self, i: discord.Interaction):
+        await self.open(i, "upgrade", fresh=True)
+
+    @upgarde.command(name="fruit", description="Mở nâng cấp 8 fruit cùng tier như /upgrade fruit")
+    async def upgrade_alias(self, i: discord.Interaction):
+        await self.open(i, "upgrade", fresh=True)
 
     @app_commands.command(name="trade", description="Đổi fruit với thành viên trong server")
     @app_commands.guild_only()
