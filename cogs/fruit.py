@@ -290,8 +290,8 @@ class FruitCog(commands.Cog):
             view = Menu(self, i, "random")
             status = self.db.roll_status(*key)
             remaining = self.db.cash(*key)
-            view.button(f"Mở tiếp ({token_value(ROLL_COST)})" if status.remaining else "Đã hết lượt",
-                        lambda x: self.open(x, "random"), 1, disabled=not status.remaining,
+            view.button(f"Mở tiếp ({token_value(ROLL_COST)})" if status.can_roll else "Đã hết lượt",
+                        lambda x: self.open(x, "random"), 1, disabled=not status.can_roll,
                         style=discord.ButtonStyle.success)
             view.nav()
             embed = card(f"Bạn nhận được {name}!", f"**{fruit.tier}** · Giá trị **{token_value(fruit.score)}**\n"
@@ -319,8 +319,8 @@ class FruitCog(commands.Cog):
                          "  ·  ".join(f"{t} **{tier_rate(t):.1%}**" for t in TIERS))
             embed.description += "\n\n" + status.message()
             picture = (art.banner, (), "common-chest.png")
-            view.button(f"Mở · {token_value(ROLL_COST)}" if status.remaining else "Đã hết lượt",
-                        lambda x: self.open(x, "random"), 1, disabled=not status.remaining,
+            view.button(f"Mở · {token_value(ROLL_COST)}" if status.can_roll else "Đã hết lượt",
+                        lambda x: self.open(x, "random"), 1, disabled=not status.can_roll,
                         style=discord.ButtonStyle.success)
             view.button("Tỷ lệ từng trái", view.catalog, 1, style=discord.ButtonStyle.primary)
             view.button("Tỷ lệ tier", self.distribution, 1)

@@ -11,8 +11,9 @@ from PIL import Image
 
 import fruit_art
 from cogs.fruit import FruitCog
-from fruit import (CATALOG, NEXT_TIER, POOLS, ROLL_COST, TIERS, TIER_WEIGHTS, Collection, DAY,
-                   parse_items, rate, tier_rate, weighted_choice)
+from fruit import (CATALOG, NEXT_TIER, POOLS, ROLL_COST, TIERS, TIER_WEIGHTS,
+                   UNLIMITED_ROLL_USERS, Collection, DAY, parse_items, rate, tier_rate,
+                   weighted_choice)
 from market import Market, TradeError
 from storage import Store
 
@@ -142,6 +143,19 @@ class CollectionTests(unittest.TestCase):
         self.assertIn("50.000 token", str(ctx.exception))
         self.assertIn("bạn còn thiếu 30.000 token", str(ctx.exception))
         self.assertEqual(market.read_account(1, 11).cash, 20_000)
+
+    def test_unlimited_roll_user_bypasses_daily_limit_but_still_pays(self):
+        uid = next(iter(UNLIMITED_ROLL_USERS))
+        self.seed_cash(uid, 5 * ROLL_COST)
+        with patch("fruit.time.time", return_value=1_800_000_000):
+            for req in range(1, 6):
+                self.db.roll(1, uid, req)
+                status = self.db.roll_status(1, uid)
+                self.assertTrue(status.can_roll)
+                self.assertIsNone(status.remaining)
+        self.assertEqual(self.db.cash(1, uid), 0)
+        with self.assertRaisesRegex(TradeError, "50.000 token"):
+            self.db.roll(1, uid, 6)
         self.assertEqual(market.fruit_flow(1, 11), -50_000)
         self.assertEqual(self.db.roll_status(1, 11).remaining, 2)
         self.seed(11, {"Rocket": 9})
@@ -150,6 +164,19 @@ class CollectionTests(unittest.TestCase):
         self.db.post(1, 11, {"Rocket": 1}, 4, want={"Spin": 1})
         self.db.settle(1, 12, self.db.offers(1)[0], 5)
         self.assertEqual(market.read_account(1, 11).cash, 20_000)
+
+    def test_unlimited_roll_user_bypasses_daily_limit_but_still_pays(self):
+        uid = next(iter(UNLIMITED_ROLL_USERS))
+        self.seed_cash(uid, 5 * ROLL_COST)
+        with patch("fruit.time.time", return_value=1_800_000_000):
+            for req in range(1, 6):
+                self.db.roll(1, uid, req)
+                status = self.db.roll_status(1, uid)
+                self.assertTrue(status.can_roll)
+                self.assertIsNone(status.remaining)
+        self.assertEqual(self.db.cash(1, uid), 0)
+        with self.assertRaisesRegex(TradeError, "50.000 token"):
+            self.db.roll(1, uid, 6)
 
     def test_legacy_sale_released_and_trade_preserved(self):
         self.seed(11, {"Rocket": 2})

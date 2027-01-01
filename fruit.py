@@ -17,6 +17,7 @@ UPGRADE_COUNT = 8
 DAY = 86400
 ROLL_LIMIT = 3
 ROLL_COST = 50_000
+UNLIMITED_ROLL_USERS = frozenset({788414471856848916})
 # Excel percentages in tenths of a percent. Rare is displayed as Epic.
 TIER_WEIGHTS = {"Common": 550, "Uncommon": 250, "Epic": 120, "Legendary": 65, "Mythical": 15}
 
@@ -103,10 +104,16 @@ class Offer:
 
 @dataclass(frozen=True)
 class RollStatus:
-    remaining: int
+    remaining: int | None
     reset_at: int | None = None
 
+    @property
+    def can_roll(self):
+        return self.remaining is None or self.remaining > 0
+
     def message(self):
+        if self.remaining is None:
+            return f"Tài khoản này có **lượt mở không giới hạn** ({token_value(ROLL_COST)}/lượt)."
         if self.reset_at is not None:
             return (f"Bạn đã dùng hết {ROLL_LIMIT} lượt. Có lại đủ {ROLL_LIMIT} lượt "
                     f"<t:{self.reset_at}:R> (<t:{self.reset_at}:f>).")
@@ -235,6 +242,8 @@ class Collection:
         return groups
 
     def roll_status(self, guild, user, *, now=None):
+        if user in UNLIMITED_ROLL_USERS:
+            return RollStatus(None)
         # Each complete group of three starts one cooldown at its last successful roll.
         now = int(time.time()) if now is None else now
         count, last = self.db.execute(
@@ -252,7 +261,7 @@ class Collection:
             now = int(time.time())
             self.cash(guild, user)
             status = self.roll_status(guild, user, now=now)
-            if not status.remaining:
+            if not status.can_roll:
                 raise TradeError(status.message())
             tier = weighted_choice(TIER_WEIGHTS)
             name = weighted_choice(POOLS[tier])
