@@ -403,7 +403,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         embed = i.response.send_message.call_args.kwargs["embed"]
         self.assertIn("#3", embed.description)
         fields = {f.name: f.value for f in embed.fields}
-        self.assertEqual(fields["Điểm khả dụng"], "95.000")
+        self.assertEqual(fields["$"], "95.000")
         self.assertIn("+0 điểm", fields["Lãi/lỗ đầu tư"])
         self.assertEqual(fields["Điểm nhận trừ điểm chuyển"], "-5.000")
 

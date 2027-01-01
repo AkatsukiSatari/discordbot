@@ -63,7 +63,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         reply = i.response.send_message.call_args.kwargs
         self.assertTrue(reply["ephemeral"])
         menu = reply["view"]
-        self.assertEqual(len(menu.choose.options), 8)
+        self.assertEqual(len(menu.choose.options), 14)
         self.assertIn("upload", [option.value for option in menu.choose.options])
         self.assertIn("market", [option.value for option in menu.choose.options])
         self.assertEqual(menu.people.max_values, 25)

@@ -1,5 +1,12 @@
 # Kế hoạch xây dựng bot Discord bằng Python
 
+## Bộ sưu tập fruit
+
+1. Đối chiếu 44 ảnh với 5 tier. Chọn fruit theo tên và giá hiển thị. Ảnh động Common chỉ để xem miễn phí.
+2. Dùng ví Market của đúng server. Ghi thay đổi kho, ví và lịch sử trong cùng giao dịch SQLite, ngăn xử lý trùng.
+3. Mở kho, bảng Top 5, chợ giá cố định và đề nghị đổi nhiều loại cho toàn server. Tự giải phóng phần đang rao sau 24 giờ.
+4. Thử khởi động lại, hết hạn, đổi quyền, vượt số dư, tranh mua một lô, chênh lệch đúng và vượt 50%. Đối chiếu dữ liệu trước và sau khi triển khai.
+
 ## Game mô phỏng danh mục đầu tư /market
 
 1. Dựng nền kinh tế hư cấu gồm bốn công ty. Mỗi quý game kéo dài 1 phút thực. Mô hình tính lợi nhuận từ sức mua, tín dụng, chi phí năng lượng và nhu cầu công nghệ. Bản tin giải thích biến động, biểu đồ hiển thị 12 quý và chỉ số thị trường phân biệt tăng, giảm, đi ngang, khủng hoảng.

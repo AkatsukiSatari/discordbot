@@ -1,0 +1,219 @@
+import asyncio
+import sqlite3
+import tempfile
+import unittest
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from PIL import Image
+
+import fruit_art
+from cogs.fruit import FruitCog
+from fruit import CATALOG, TIERS, Collection, DAY, parse_items
+from market import CAPITAL, Market, TradeError
+from storage import Store
+
+
+def fixture():
+    return {n: replace(f, price=p) for n, f, p in [
+        ("Blade", CATALOG["Blade"], 100), ("Ice", CATALOG["Ice"], 150),
+        ("Rocket", CATALOG["Rocket"], 151), ("Light", CATALOG["Light"], 200),
+        ("Spin", CATALOG["Spin"], 250), ("Dragon East", CATALOG["Dragon East"], 500),
+        ("Bomb", CATALOG["Bomb"], 300), ("Ghost", CATALOG["Ghost"], None)]}
+
+
+class CollectionTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)/"db.sqlite3"
+        self.setup_db()
+        for uid in (11, 12, 13):
+            self.market.account(1, uid)
+
+    def setup_db(self):
+        self.store = Store(self.path)
+        self.addCleanup(self.store.close)
+        self.market = Market(self.store.db)
+        self.db = Collection(self.store.db, fixture())
+
+    def test_persistence_and_exact_balance(self):
+        self.db.buy(1, 11, "Blade", 100, 1)
+        self.store.close()
+        self.setup_db()
+        self.assertEqual(self.db.inventory(1, 11), {"Blade": [1,0,0]})
+        self.assertEqual(self.db.cash(1, 11), CAPITAL-100)
+        self.assertEqual(self.market.fruit_flow(1, 11), -100)
+        for args in [("Blade", 100, 1), ("Ghost", 100, 2), ("Blade", 1, 3)]:
+            with self.assertRaises(TradeError):
+                self.db.buy(1, 11, *args)
+        self.assertEqual(self.db.cash(1, 11), CAPITAL-100)
+        self.assertFalse(self.db.inventory(2, 11))
+        with self.assertRaises(TradeError):
+            self.db.buy(2, 11, "Blade", 100, 5)
+
+    def test_listing_expiry_during_downtime(self):
+        with patch("fruit.time.time", return_value=500):
+            self.db.buy(1, 11, "Blade", 100, 1)
+            self.db.post(1, 11, {"Blade": 1}, 2, price=151)
+            offer, = self.db.offers(1, "ah")
+        self.store.close()
+        self.setup_db()
+        with patch("fruit.time.time", return_value=500+DAY-1):
+            self.assertEqual(self.db.inventory(1, 11)["Blade"], [1,1,0])
+            with self.assertRaises(TradeError):
+                self.db.post(1, 11, {"Blade": 1}, 3, want={"Ice": 1})
+        with patch("fruit.time.time", return_value=500+DAY):
+            self.assertEqual(self.db.inventory(1, 11)["Blade"], [1,0,0])
+            self.assertFalse(self.db.offers(1, "ah"))
+            with self.assertRaises(TradeError):
+                self.db.settle(1, 12, offer, 4)
+
+    def test_buy_once_and_no_self_dealing(self):
+        self.db.buy(1, 11, "Blade", 100, 1)
+        self.db.post(1, 11, {"Blade": 1}, 2, price=200)
+        offer, = self.db.offers(1, "ah")
+        for guild, buyer, cancel in [(1,11,False), (1,12,True), (2,12,False)]:
+            with self.assertRaises(TradeError):
+                self.db.settle(guild, buyer, offer, 3, cancel=cancel)
+        with self.assertRaises(TradeError):
+            self.db.settle(1, 12, replace(offer,price=1), 3)
+        self.db.settle(1, 12, offer, 3)
+        second = Store(self.path)
+        self.addCleanup(second.close)
+        with self.assertRaises(TradeError):
+            Collection(second.db, fixture()).settle(1, 13, offer, 4)
+        self.assertEqual(self.db.inventory(1, 12), {"Blade":[1,0,0]})
+        self.assertFalse(self.db.inventory(1, 11))
+        self.assertEqual(self.db.cash(1, 12), CAPITAL-200)
+        self.assertEqual(self.db.cash(1, 11), CAPITAL+100)
+        self.assertEqual(self.market.fruit_flow(1,11),100)
+        self.assertEqual(self.db.cash(1, 13), CAPITAL)
+
+    def test_insufficient_money_and_cancel(self):
+        self.db.buy(1, 11, "Blade", 100, 1)
+        self.db.post(1, 11, {"Blade":1}, 2, price=CAPITAL+1)
+        offer, = self.db.offers(1, "ah")
+        with self.assertRaises(TradeError):
+            self.db.settle(1, 12, offer, 3)
+        self.assertEqual(self.db.offers(1, "ah"), [offer])
+        self.db.settle(1, 11, offer, 4, cancel=True)
+        self.assertEqual(self.db.inventory(1, 11)["Blade"], [1,0,0])
+        self.assertEqual(self.db.cash(1, 12), CAPITAL)
+
+    def test_failed_delivery_rolls_back_both_wallets_and_reopens_offer(self):
+        self.db.buy(1,11,"Blade",100,1)
+        self.db.post(1,11,{"Blade":1},2,price=750)
+        offer, = self.db.offers(1,"ah")
+        self.store.db.execute("""CREATE TRIGGER reject BEFORE UPDATE ON fruit_inventory
+                              WHEN NEW.user=12 BEGIN SELECT RAISE(ABORT,'test'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.settle(1,12,offer,3)
+        self.assertEqual(self.db.cash(1,11), CAPITAL-100)
+        self.assertEqual(self.db.cash(1,12), CAPITAL)
+        self.assertEqual(self.db.inventory(1,11), {"Blade":[1,1,0]})
+        self.assertFalse(self.db.inventory(1,12))
+        self.assertEqual(self.db.offers(1,"ah"), [offer])
+        self.store.db.execute("DROP TRIGGER reject")
+        self.db.settle(1,12,offer,3)
+        self.assertEqual(self.db.inventory(1,12), {"Blade":[1,0,0]})
+
+    def test_trade_limit_and_multiple_items(self):
+        for a,b in [("Blade","Rocket"), ("Rocket","Blade"), ("Blade","Blade")]:
+            with self.assertRaises(TradeError):
+                self.db.validate_trade({a:1},{b:1})
+        self.db.validate_trade({"Blade":1},{"Ice":1})
+        self.db.buy(1,11,"Blade",100,1)
+        self.db.buy(1,11,"Ice",150,2)
+        self.db.post(1,11,{"Blade":1,"Ice":1},3,want={"Spin":1})
+        offer, = self.db.offers(1,"trade")
+        with self.assertRaises(TradeError):
+            self.db.settle(1,12,offer,4)
+        self.assertEqual(self.db.inventory(1,11)["Ice"], [1,0,1])
+        self.db.buy(1,12,"Spin",250,5)
+        self.db.settle(1,12,offer,6)
+        self.assertEqual(self.db.inventory(1,11), {"Spin":[1,0,0]})
+        self.assertEqual(self.db.inventory(1,12), {"Ice":[1,0,0],"Blade":[1,0,0]})
+        self.assertEqual(self.db.cash(1,11), self.db.cash(1,12))
+
+    def test_top_distinct_and_input(self):
+        self.assertEqual(parse_items("rocket*2, Dragon_east"), {"Rocket":2,"Dragon East":1})
+        for text in ("", "Spin*0", "Spin*-1", "fake", "Spin,Spin", "Blade*1.0", "Ice*9999999"):
+            with self.assertRaises(TradeError):
+                parse_items(text)
+        for n, f in enumerate(fixture().values()):
+            if f.price:
+                self.db.buy(1,11,f.name,f.price,n+1)
+        self.db.buy(1,11,"Blade",100,33)
+        self.assertEqual(list(self.db.top(1,11)), ["Dragon East","Bomb","Spin","Light","Rocket"])
+
+
+class MenuTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        self.engine = Market(store.db)
+        self.engine.account(7,8)
+        self.cog = FruitCog(store)
+        self.i = i = MagicMock(guild_id=7,id=7)
+        i.user.id = 8
+        i.app_permissions.attach_files = False
+        i.client.store.rule.return_value = None
+        i.response.is_done.return_value = False
+        i.response.defer = AsyncMock()
+        i.response.send_message = AsyncMock()
+        i.response.send_modal = AsyncMock()
+        i.edit_original_response = AsyncMock()
+
+    def view(self):
+        return self.i.edit_original_response.call_args.kwargs["view"]
+
+    async def test_fallback_and_access(self):
+        for cmd in ("random","bloxfruit","storage","trade","ah","show"):
+            await self.cog.open(self.i,cmd,fresh=True)
+            if cmd == "show":
+                self.assertIsNone(self.view())
+                continue
+            view = self.view()
+            self.assertLessEqual(len(view.to_components()),5)
+            self.i.user.id = 10
+            self.assertFalse(await view.interaction_check(self.i))
+            self.i.user.id = 8
+        self.assertEqual(self.cog.db.cash(7,8), CAPITAL)
+        self.assertFalse(self.cog.db.inventory(7,8))
+
+    async def test_direct_purchase_and_sale(self):
+        i = self.i
+        with patch.dict(CATALOG,fixture()):
+            await self.cog.open(i,"bloxfruit",fresh=True)
+            await self.view().catalog(i)
+            menu = next(m for m in self.view().children if m.row==1)
+            menu._values = ["Blade"]
+            await menu.callback(i)
+            self.assertIn("Blade",i.edit_original_response.call_args.kwargs["embed"].title)
+            await self.view().children[0].callback(i)
+            self.assertEqual(self.cog.db.inventory(7,8), {"Blade":[1,0,0]})
+            await self.cog.open(i,"ah")
+            await next(b for b in self.view().children if b.label=="Đăng bán").callback(i)
+            form = i.response.send_modal.call_args.args[0]
+            form.give._value, form.want._value = "Blade", "250"
+            i.id=8
+            await form.on_submit(i)
+            await self.view().children[0].callback(i)
+            self.assertEqual(self.cog.db.inventory(7,8)["Blade"], [1,1,0])
+
+    async def test_art(self):
+        self.assertEqual(len(CATALOG),44)
+        self.assertEqual(len(TIERS),5)
+        with Image.open(BytesIO(fruit_art.distribution())) as chart:
+            chart.verify()
+        with Image.open(BytesIO(await asyncio.to_thread(fruit_art.showcase, "Spin"))) as gif:
+            self.assertGreater(gif.n_frames, 1)
+        for tier in TIERS:
+            names=[f.name for f in CATALOG.values() if f.tier==tier]
+            with Image.open(BytesIO(fruit_art.table(tier,names))) as picture:
+                ink = tuple(bytes.fromhex(TIERS[tier][1:]))
+                for left, right in [(98,335), (354,522)]:
+                    self.assertIn(ink, picture.crop((left,115,right,184)).getdata())

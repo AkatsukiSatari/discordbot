@@ -1,6 +1,25 @@
 # Wingsbeat • Bot Discord cho server
 
-Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, chào thành viên, phát nhạc và game mô phỏng thị trường.
+Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, chào thành viên, phát nhạc, thị trường mô phỏng và bộ sưu tập fruit.
+
+## Bộ sưu tập fruit
+
+Mở `/market menu` để tạo ví cho server hiện tại. Ký hiệu **$** là số dư trong game, không quy đổi ra tiền thật. Bộ sưu tập dùng chung ví với Market. Chi phí mua và tiền bán fruit được tách khỏi lãi lỗ cổ phiếu. Bảng xếp hạng Market vẫn tính tiền trong ví cộng giá trị cổ phiếu.
+
+| Lệnh | Cách dùng |
+| --- | --- |
+| `/bloxfruit gacha` | Mở Common Chest. Chọn **Danh sách**, tier và fruit, kiểm tra tên cùng giá rồi mới xác nhận. Mỗi lần mua nhận đúng một fruit đã chọn. **Tỷ lệ bộ sưu tập** cho biết số mẫu của mỗi tier trên tổng số mẫu. |
+| `/random common` | Xem một ảnh động minh họa Common miễn phí. Ví và kho giữ nguyên. |
+| `/storage fruit` | Xem tổng số lượng, tier, đơn giá, số đang rao bán và số đang giữ cho trao đổi. |
+| `/trade` | Đăng đề nghị cho cả server. Nhập hai danh sách, mỗi bên tối đa 5 loại. Ví dụ `Rocket*2, Spin`. Bên cao hơn có tổng giá trị tối đa bằng 150% bên thấp hơn. |
+| `/ah sell fruit` | Vào chợ, chọn **Đăng bán**, nhập một loại fruit và giá cả lô. Ví dụ `Rocket*2` với giá `50000` nghĩa là người mua nhận cả hai trái với tổng giá $50.000. |
+| `/show mytop` | Chia sẻ tối đa 5 loại có đơn giá cao nhất vào kênh hiện tại. Nút **Top 5** trong menu cho xem riêng. |
+
+Tin chợ và đề nghị trao đổi hiển thị cho mọi người có quyền trong cùng server. Chọn **Tin của tôi** để gỡ sớm. Sau 24 giờ, fruit tự khả dụng trở lại, kể cả khi bot tắt. Tổng số trong kho bao gồm cả phần đang giữ cho tin. Khi nhiều người cùng xác nhận một tin, chỉ một giao dịch được ghi nhận.
+
+Các bảng `fruit_inventory`, `fruit_offers`, `fruit_actions` và `fruit_cash` nằm trong `wingsbeat.sqlite3`. Sao lưu cơ sở dữ liệu khi chuyển máy. Giữ nguyên tên trong `fruit_catalog.json` vì tên là định danh trong kho. Giá là số nguyên dương, `null` tạm khóa giao dịch với loại chưa có giá.
+
+Ảnh nằm trên máy chạy bot trong thư mục `fruit_assets/` và được loại khỏi Git. Thêm ảnh WebP theo tên trong danh mục, ví dụ `Rocket.webp`, `Dragon East.webp`, cùng `Common Chest.webp`. Khởi động lại bot sau khi thay ảnh hoặc giá. Cấp **Attach Files** và **Embed Links** để thấy các bảng có màu. Khi thiếu ảnh, bot dùng chữ cái đầu làm biểu tượng.
 
 ## Chơi /market
 
@@ -8,7 +27,7 @@ Gõ `/market help` để xem danh sách lệnh và hướng dẫn chơi riêng t
 
 Mỗi người bắt đầu với **100.000 điểm mô phỏng** trên từng server. Mục tiêu là theo dõi hoạt động doanh nghiệp và tăng tổng tài sản qua nhiều quý. Điểm chỉ dùng trong game, không nạp, rút hay quy đổi.
 
-- `/market pay nguoi_nhan:@Minh so_tien:5000` chuyển 5.000 điểm khả dụng sau khi bạn xác nhận. Nếu chỉ chọn người nhận, bot sẽ mở ô nhập số điểm. Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. Nút xác nhận có hiệu lực 2 phút. Nếu số dư thay đổi, hãy tạo lệnh mới.
+- `/market pay nguoi_nhan:@Minh so_tien:5000` chuyển $5.000 sau khi bạn xác nhận. Nếu chỉ chọn người nhận, bot sẽ mở ô nhập số tiền. Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. Nút xác nhận có hiệu lực 2 phút. Nếu số dư thay đổi, hãy tạo lệnh mới.
 - `/market profile` chỉ hiển thị cho bạn. Sau khi tham gia bằng `/market menu`, bạn có thể xem thứ hạng, số dư, tổng tài sản, lãi lỗ đầu tư và số lượng cùng giá trị cổ phiếu của từng công ty trong server. Mã chưa sở hữu vẫn hiện 0 cổ phiếu.
 - `/market top` mở riêng bảng xếp hạng tổng tài sản trong server. Bạn thấy 10 người đứng đầu và vị trí của mình. Những người có tài sản bằng nhau cùng hạng. Xem bảng không tạo tài khoản.
 
@@ -52,7 +71,7 @@ Quản trị viên mở `/quyen` và chọn `/market` để quản lý quyền c
 
 Quản trị viên có quyền **Administrator** gõ `/quyen` rồi nhấn Enter để mở menu riêng. Không cần nhập tham số.
 
-1. Chọn một trong tám lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`, `/upload`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
+1. Chọn một trong các lệnh `/poll`, `/endpoll`, `/market`, `/play`, `/queue`, `/loop`, `/stop`, `/upload`, `/bloxfruit`, `/random`, `/storage`, `/trade`, `/ah`, `/show`. Menu hiển thị quyền hiện tại. Dùng **Trước** và **Sau** nếu danh sách dài.
 2. Trong ô **Đối tượng**, chọn tối đa 25 thành viên và vai trò cùng lúc. Ví dụ, chọn cả vai trò Điều hành, An và Bình.
 3. Nhấn **Thêm** hoặc **Gỡ** để lưu ngay. Có thể lặp lại nhiều lượt. Mục trùng không được thêm hai lần. Đổi lệnh sẽ bỏ phần đang chọn chưa lưu.
 4. Để khôi phục mặc định, nhấn **Đặt lại** rồi **Xác nhận đặt lại**. Nhấn **Đóng** khi xong. Menu hết hạn sau 5 phút không thao tác.

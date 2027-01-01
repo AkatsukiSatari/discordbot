@@ -12,3 +12,5 @@ __pycache__/
 *.key
 .pytest_cache/
 /music_library/
+/fruit_assets/
+/backups/

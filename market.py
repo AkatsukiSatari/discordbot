@@ -234,6 +234,11 @@ class Market:
             );
             CREATE INDEX IF NOT EXISTS market_sent ON market_transfers(guild,sender,created DESC);
             CREATE INDEX IF NOT EXISTS market_received ON market_transfers(guild,recipient,created DESC);
+            CREATE TABLE IF NOT EXISTS fruit_cash (
+                request INTEGER, guild INTEGER NOT NULL, user INTEGER, delta INTEGER NOT NULL,
+                PRIMARY KEY(request,user)
+            );
+            CREATE INDEX IF NOT EXISTS fruit_cash_owner ON fruit_cash(guild,user);
         """)
         # Rename both tables atomically without recalculating balances or purchase prices.
         renames = [(new, old) for old, new in LEGACY_SYMBOLS.items()]
@@ -315,7 +320,7 @@ class Market:
         if tx.recipient not in balances:
             raise TradeError("Người nhận cần mở /market menu trong server này trước khi nhận điểm.")
         if tx.amount > balances[tx.sender]:
-            raise TradeError("Không đủ điểm khả dụng. Điểm đang đầu tư vào cổ phiếu không thể chuyển.")
+            raise TradeError("Không đủ $. Số tiền đang đầu tư vào cổ phiếu không thể chuyển.")
         if balances[tx.recipient] + tx.amount > 2**63 - 1:
             raise TradeError("Số dư người nhận sẽ vượt giới hạn lưu trữ.")
         return balances[tx.sender]
@@ -345,6 +350,10 @@ class Market:
             "SELECT COALESCE(SUM(CASE WHEN recipient=? THEN amount ELSE -amount END),0) "
             "FROM market_transfers WHERE guild=? AND (sender=? OR recipient=?)",
             (user, guild, user, user)).fetchone()[0]
+
+    def fruit_flow(self, guild, user):
+        return self.db.execute("SELECT COALESCE(SUM(delta),0) FROM fruit_cash WHERE guild=? AND user=?",
+                               (guild, user)).fetchone()[0]
 
     def history(self, guild, user):
         return self.db.execute(

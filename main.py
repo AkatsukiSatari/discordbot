@@ -10,6 +10,7 @@ from imageio_ffmpeg import get_ffmpeg_exe
 import config
 from cogs.music import Music
 from cogs.market import MarketCog
+from cogs.fruit import FruitCog
 from cogs.polls import Polls
 from cogs.access import Access, AccessTree
 from storage import Store
@@ -54,10 +55,12 @@ class MusicBot(commands.Bot):
         self.polls = Polls(self)
         self.access = Access()
         self.market = MarketCog(self.store)
+        self.fruits = FruitCog(self.store)
         await self.add_cog(self.market)
+        await self.add_cog(self.fruits)
         await self.add_cog(self.access)
         await self.add_cog(self.polls)
-        self.guild_commands = [cmd for cog in (self.polls, self.access, self.market)
+        self.guild_commands = [cmd for cog in (self.polls, self.access, self.market, self.fruits)
                                for cmd in cog.get_app_commands()]
         for command in self.guild_commands:
             self.tree.remove_command(command.name)

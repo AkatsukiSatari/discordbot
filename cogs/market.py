@@ -41,7 +41,7 @@ def add_ranking(embed, engine, guild, user, q):
 
 
 def add_balances(embed, cash, equity):
-    embed.add_field(name="Điểm khả dụng", value=points(cash))
+    embed.add_field(name="$", value=points(cash))
     embed.add_field(name="Giá trị cổ phiếu", value=points(equity - cash))
     embed.add_field(name="Tổng tài sản", value=f"**{points(equity)}**")
 
@@ -50,7 +50,7 @@ def profile_embed(engine, guild, member, q):
     account = engine.read_account(guild, member.id)
     equity = account.equity(q)
     net = engine.net_transfers(guild, member.id)
-    profit = equity - CAPITAL - net
+    profit = equity - CAPITAL - net - engine.fruit_flow(guild, member.id)
     ranking = engine.ranking(guild, q)
     rank = 1 + sum(total > equity for _, total in ranking)
     embed = discord.Embed(title="Hồ sơ Market", colour=0x5865F2,
@@ -67,7 +67,7 @@ def profile_embed(engine, guild, member, q):
     embed.add_field(name="Số lượng và giá trị theo công ty", value="\n".join(rows), inline=False)
     embed.add_field(name="Lãi/lỗ đầu tư", value=f"**{amount(profit)} điểm**")
     embed.add_field(name="Điểm nhận trừ điểm chuyển", value=amount(net))
-    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển và nhận điểm")
+    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển tiền và mua bán fruit")
     return embed
 
 
@@ -106,7 +106,7 @@ def render(account, engine, guild, user, q, symbol, page, notice=""):
         net = engine.net_transfers(guild, user)
         embed.add_field(name="Biến động tài sản",
                         value=f"Vốn ban đầu {points(CAPITAL)} · Nhận trừ chuyển {amount(net)}\n"
-                              f"Lãi/lỗ đầu tư **{amount(equity - CAPITAL - net)} điểm**", inline=False)
+                              f"Lãi/lỗ đầu tư **{amount(equity - CAPITAL - net - engine.fruit_flow(guild, user))} điểm**", inline=False)
     elif page == "history":
         rows = [f"<t:{ts}:f> · {ACTIONS[side]} **{points(qty)} {code}** × {price} = {points(qty*price)}"
                 for side, code, qty, price, ts in engine.history(guild, user)]
@@ -181,7 +181,7 @@ def help_embed(group):
     ))
     embed.add_field(name="Chuyển điểm", inline=False, value=(
         "Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. "
-        "Gõ `/market pay`, chọn người nhận và nhập số điểm khả dụng muốn chuyển. "
+        "Gõ `/market pay`, chọn người nhận và nhập số tiền muốn chuyển. "
         "Nếu bỏ trống số điểm, bot sẽ mở ô nhập. Kiểm tra người nhận và số dư rồi nhấn "
         "**Xác nhận** trong 2 phút. Điểm chuyển và nhận không tính vào lãi/lỗ đầu tư."
     ))
@@ -362,7 +362,7 @@ class TradeForm(discord.ui.Modal):
         embed = discord.Embed(title=f"Kiểm tra lệnh • {ACTIONS[self.side]} {p.symbol}",
                               description=f"{points(order.quantity)} cổ phiếu × {order.price} điểm"
                                           f" = **{points(order.total)} điểm**", colour=0x5865F2)
-        embed.add_field(name="Điểm khả dụng", value=f"{points(portfolio.cash)} → "
+        embed.add_field(name="$", value=f"{points(portfolio.cash)} → "
                         f"{points(portfolio.cash - direction * order.total)}")
         embed.add_field(name="Số cổ phiếu", value=f"{owned} → {owned + direction * order.quantity}")
         embed.add_field(name="Xác nhận trước khi đổi giá", value=f"<t:{next_report(p.q)}:R>")
@@ -401,7 +401,7 @@ async def review_payment(i, engine, recipient, value):
         return
     embed = discord.Embed(title="Xác nhận chuyển điểm", colour=0x5865F2,
                           description=f"Chuyển **{points(value)} điểm** cho <@{recipient}>")
-    embed.add_field(name="Điểm khả dụng sau khi chuyển", value=f"{points(cash)} → **{points(cash-value)}**")
+    embed.add_field(name="$ sau khi chuyển", value=f"{points(cash)} → **{points(cash-value)}**")
     embed.set_footer(text="Chưa chuyển điểm • Xác nhận trong 2 phút")
     await i.response.send_message(embed=embed, view=PaymentConfirmation(engine, tx, cash),
                                   ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
@@ -444,7 +444,7 @@ class PaymentConfirmation(Panel):
                 raise TradeError("Bạn không còn quyền dùng /market.")
             remaining = self.engine.transfer(tx, expected=self.cash)
             message = (f"Đã chuyển **{points(tx.amount)} điểm** cho <@{tx.recipient}>. "
-                       f"Bạn còn **{points(remaining)} điểm** khả dụng.")
+                       f"Bạn còn **${points(remaining)}**.")
         except discord.NotFound:
             message = "Người nhận đã rời server. Chưa chuyển điểm."
         except discord.HTTPException:
@@ -488,7 +488,7 @@ class MarketCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True,
                                                 allowed_mentions=discord.AllowedMentions.none())
 
-    @market.command(name="pay", description="Chuyển điểm khả dụng cho người chơi cùng server")
+    @market.command(name="pay", description="Chuyển $ cho người chơi cùng server")
     @app_commands.describe(nguoi_nhan="Thành viên nhận điểm", so_tien="Số điểm muốn chuyển, bỏ trống để mở ô nhập")
     async def pay(self, interaction: discord.Interaction, nguoi_nhan: discord.Member,
                   so_tien: app_commands.Range[int, 1] | None = None):
@@ -506,7 +506,7 @@ class MarketCog(commands.Cog):
     async def top(self, interaction: discord.Interaction):
         q = quarter()
         embed = discord.Embed(title=f"Wingsbeat  /  Xếp hạng  ·  {label(q)}", colour=0x5865F2,
-                              description="Tổng tài sản = điểm khả dụng + giá trị cổ phiếu hiện tại.")
+                              description="Tổng tài sản = $ + giá trị cổ phiếu hiện tại.")
         add_ranking(embed, self.engine, interaction.guild_id, interaction.user.id, q)
         await interaction.response.send_message(embed=embed, ephemeral=True,
                                                 allowed_mentions=discord.AllowedMentions.none())
