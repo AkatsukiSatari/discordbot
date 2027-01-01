@@ -19,10 +19,10 @@ class CandleCharts(unittest.TestCase):
     def test_png_and_cache(self):
         q = 83271
         chart_png.cache_clear()
-        data = chart_png(q, "MAY", "board")
-        self.assertIs(chart_png(q, "MAY", "board"), data)
+        data = chart_png(q, "KITSUNE", "board")
+        self.assertIs(chart_png(q, "KITSUNE", "board"), data)
         self.assertEqual(chart_png.cache_info().hits, 1)
-        self.assertNotEqual(data, chart_png(q+1, "MAY", "board"))
+        self.assertNotEqual(data, chart_png(q+1, "KITSUNE", "board"))
         with Image.open(BytesIO(data)) as image:
             self.assertEqual(image.format, "PNG")
             self.assertGreaterEqual(image.width, 1000)
@@ -66,12 +66,12 @@ class ChartInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(initial["ephemeral"])
         self.assertIn("board", board_file.filename)
         self.assertNotIn(board.inspect_candle, board.children)
-        board.company._values = ["GIO"]
+        board.company._values = ["DRAGON"]
         await board.company.callback(i)
         payload = i.response.edit_message.call_args.kwargs
         report = payload["view"]
         current = self.check_image(payload, "attachments")
-        self.assertIn("GIO", current.filename)
+        self.assertIn("DRAGON", current.filename)
         options = report.inspect_candle.options
         self.assertEqual(len(options), 12)
         self.assertTrue(options[0].default)
@@ -83,9 +83,9 @@ class ChartInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(current.filename, historical.filename)
         self.assertEqual(old.focus, 0)
         self.assertTrue(old.inspect_candle.options[-1].default)
-        self.assertIn(f"Mở {candles(old.q, 'GIO')[0].open}", historical.description)
+        self.assertIn(f"Mở {candles(old.q, 'DRAGON')[0].open}", historical.description)
         self.assertEqual(old.q, report.q)
-        self.assertIn(str(quotes(old.q)["GIO"].price), old.embed.fields[-1].name)
+        self.assertIn(str(quotes(old.q)["DRAGON"].price), old.embed.fields[-1].name)
         await old.portfolio.callback(i)
         payload = i.response.edit_message.call_args.kwargs
         self.assertEqual(payload["attachments"], [])
@@ -112,10 +112,10 @@ class ChartInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Attach Files", embed.footer.text)
         self.assertTrue(all(code in embed.fields[-1].value for code in COMPANIES))
         self.i.app_permissions.attach_files = True
-        panel = Dashboard(self.cog.engine, 123, 456, "reports", "HAI")
+        panel = Dashboard(self.cog.engine, 123, 456, "reports", "CONTROL")
         with patch("cogs.market.chart_png", side_effect=OSError("missing font")):
             with self.assertLogs("cogs.market", level="ERROR"):
                 embed, files = await panel.presentation(self.i)
         self.assertFalse(files)
-        self.assertIn("HAI", embed.fields[-1].value)
+        self.assertIn("CONTROL", embed.fields[-1].value)
         self.assertIsNone(embed.image.url)

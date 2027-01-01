@@ -2,7 +2,7 @@
 
 ## Game mô phỏng danh mục đầu tư /market
 
-1. Dựng nền kinh tế hư cấu gồm bốn công ty. Mỗi quý game kéo dài 15 phút thực. Mô hình tính lợi nhuận từ sức mua, tín dụng, chi phí năng lượng và nhu cầu công nghệ. Bản tin giải thích biến động, biểu đồ hiển thị 12 quý và chỉ số thị trường phân biệt tăng, giảm, đi ngang, khủng hoảng.
+1. Dựng nền kinh tế hư cấu gồm bốn công ty. Mỗi quý game kéo dài 1 phút thực. Mô hình tính lợi nhuận từ sức mua, tín dụng, chi phí năng lượng và nhu cầu công nghệ. Bản tin giải thích biến động, biểu đồ hiển thị 12 quý và chỉ số thị trường phân biệt tăng, giảm, đi ngang, khủng hoảng.
 2. Mỗi thành viên có danh mục riêng trên từng server với 100.000 điểm vốn mô phỏng. Mua cổ phiếu bằng vốn có sẵn, bán tối đa phần đang sở hữu. Điểm chỉ dùng trong mô phỏng, không chuyển giữa người chơi hoặc quy đổi. SQLite lưu số dư, số cổ phiếu, giá vốn và nhật ký.
 3. Dùng menu riêng của Discord để xem bảng giá, chọn công ty, đọc báo cáo, xem lại giao dịch và so sánh tổng tài sản. Cho người chơi kiểm tra giá và tổng giá trị trước khi xác nhận. Áp dụng quyền /market cả trên menu và khi xác nhận.
 4. Kiểm thử qua nhiều quý, đổi quý khi đang thao tác, nhấn xác nhận hai lần, thiếu vốn, bán vượt sở hữu, đổi quyền, cách ly server và khởi động lại. Đồng bộ lệnh với server, giữ nguyên cấu hình các chức năng khác.

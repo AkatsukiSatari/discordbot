@@ -63,7 +63,7 @@ def profile_embed(engine, guild, member, q):
     for code, company in COMPANIES.items():
         qty, _ = account.holdings.get(code, (0, 0))
         value = qty * prices[code].price
-        rows.append(f"**{code}** · {company.name} — **{points(qty)} cổ phiếu** · {points(value)} điểm")
+        rows.append(f"**{code}** · {company.industry} — **{points(qty)} cổ phiếu** · {points(value)} điểm")
     embed.add_field(name="Số lượng và giá trị theo công ty", value="\n".join(rows), inline=False)
     embed.add_field(name="Lãi/lỗ đầu tư", value=f"**{amount(profit)} điểm**")
     embed.add_field(name="Điểm nhận trừ điểm chuyển", value=amount(net))
@@ -196,13 +196,13 @@ def help_embed(group):
         "Chọn công ty → **Mua** hoặc **Bán** → nhập số cổ phiếu nguyên dương. "
         "Kiểm tra tổng điểm rồi nhấn **Xác nhận** hoặc **Hủy**. "
         "Chỉ được mua trong số dư và bán số cổ phiếu đang giữ.\n"
-        "Lệnh chờ tối đa 2 phút. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh."
+        "Xác nhận trước khi sang phút mới. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh."
     ))
     embed.add_field(name="Mã công ty", inline=False, value=" · ".join(
-        f"**{code}** {firm.name}" for code, firm in COMPANIES.items()
+        f"**{code}** ({firm.industry})" for code, firm in COMPANIES.items()
     ))
     embed.add_field(name="Nhịp thị trường", inline=False, value=(
-        f"Mỗi quý kéo dài {PERIOD // 60} phút, bắt đầu vào phút 00, 15, 30 và 45 mỗi giờ theo giờ Việt Nam. "
+        f"Mỗi quý kéo dài {PERIOD // 60} phút. Giá đổi vào giây 00 của mỗi phút theo giờ Việt Nam. "
         "Nhấn **Cập nhật** hoặc mở lại `/market menu` để xem giá mới. "
         "**UP** là tăng, **DOWN** là giảm, **CRISIS** là giảm từ 10% trở lên trên toàn thị trường."
     ))
@@ -213,11 +213,11 @@ def help_embed(group):
 class MarketHelp(Panel):
     @discord.ui.button(label="Mở game", style=discord.ButtonStyle.primary)
     async def open_game(self, i, button):
-        await self.replace(i, "board", "MAY")
+        await self.replace(i, "board", "KITSUNE")
 
 
 class Dashboard(Panel):
-    def __init__(self, engine, guild, owner, page="board", symbol="MAY", notice="", *, period=None):
+    def __init__(self, engine, guild, owner, page="board", symbol="KITSUNE", notice="", *, period=None):
         super().__init__(engine, guild, owner)
         self.page, self.symbol, self.q = page, symbol, quarter()
         self.focus = 11
@@ -237,7 +237,7 @@ class Dashboard(Panel):
         portfolio = engine.account(guild, owner)
         self.embed = render(portfolio, engine, guild, owner, self.q, symbol, page, notice)
         self.company.options = [
-            discord.SelectOption(label=f"{code} • {firm.name}", value=code,
+            discord.SelectOption(label=code, value=code,
                                  description=f"{firm.industry} · {quotes(self.q)[code].price} điểm/cổ phiếu",
                                  default=symbol == code)
             for code, firm in COMPANIES.items()
@@ -365,7 +365,8 @@ class TradeForm(discord.ui.Modal):
         embed.add_field(name="Điểm khả dụng", value=f"{points(portfolio.cash)} → "
                         f"{points(portfolio.cash - direction * order.total)}")
         embed.add_field(name="Số cổ phiếu", value=f"{owned} → {owned + direction * order.quantity}")
-        embed.set_footer(text="Chưa ghi giao dịch • Xác nhận trong 2 phút và trước khi đổi quý")
+        embed.add_field(name="Xác nhận trước khi đổi giá", value=f"<t:{next_report(p.q)}:R>")
+        embed.set_footer(text="Chưa ghi giao dịch • Lệnh hết hiệu lực khi sang quý mới")
         p.stop()
         await i.response.edit_message(embed=embed, view=Confirmation(p.engine, order, portfolio), attachments=[])
 

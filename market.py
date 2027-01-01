@@ -7,26 +7,33 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 CAPITAL = 100_000
-PERIOD = 15 * 60
+PERIOD = 60
 VN = timezone(timedelta(hours=7))
-# Keep the old candle timestamps and continue the price sequence at the cutover.
+# Keep historic candle timestamps and advance by one quote at each cutover.
 _OLD_PERIOD = 6 * 3600
+_INTERMEDIATE_PERIOD = 15 * 60
 _VN_OFFSET = 7 * 3600
 _CUTOVER = int(datetime(2026, 12, 30, 22, 45, tzinfo=VN).timestamp())
 _FIRST_FAST = (_CUTOVER - 1 + _VN_OFFSET) // _OLD_PERIOD + 1
+_MINUTE_CUTOVER = int(datetime(2027, 1, 1, 9, 40, tzinfo=VN).timestamp())
+_FIRST_MINUTE = _FIRST_FAST + (_MINUTE_CUTOVER - 1 - _CUTOVER) // _INTERMEDIATE_PERIOD + 1
 
 
 def quarter():
     now = int(time.time())
     if now < _CUTOVER:
         return (now + _VN_OFFSET) // _OLD_PERIOD
-    return _FIRST_FAST + (now - _CUTOVER) // PERIOD
+    if now < _MINUTE_CUTOVER:
+        return _FIRST_FAST + (now - _CUTOVER) // _INTERMEDIATE_PERIOD
+    return _FIRST_MINUTE + (now - _MINUTE_CUTOVER) // PERIOD
 
 
 def next_report(q):
     if q + 1 < _FIRST_FAST:
         return (q + 1) * _OLD_PERIOD - _VN_OFFSET
-    return _CUTOVER + (q + 1 - _FIRST_FAST) * PERIOD
+    if q + 1 < _FIRST_MINUTE:
+        return _CUTOVER + (q + 1 - _FIRST_FAST) * _INTERMEDIATE_PERIOD
+    return _MINUTE_CUTOVER + (q + 1 - _FIRST_MINUTE) * PERIOD
 
 
 def period_start(q):
@@ -49,15 +56,16 @@ class Company:
 
 
 COMPANIES = {
-    "MAY": Company("Mây Lam", "Điện toán", 16, 24, (2, -1, 3, 5),
+    "KITSUNE": Company("Kitsune", "Điện toán", 16, 24, (2, -1, 3, 5),
                    "Đơn hàng số và nguồn vốn tác động mạnh đến việc mở rộng máy chủ."),
-    "GIO": Company("Gió Nam", "Điện gió", 25, 12, (1, 5, 2, 0),
+    "DRAGON": Company("Dragon", "Điện gió", 25, 12, (1, 5, 2, 0),
                    "Giá điện tăng giúp doanh thu bán điện tăng. Dự án mới cần vốn dài hạn."),
-    "LUA": Company("Lúa Vàng", "Thực phẩm", 12, 15, (2, -1, 1, 0),
+    "VENOM": Company("Venom", "Thực phẩm", 12, 15, (2, -1, 1, 0),
                    "Nhu cầu thực phẩm khá ổn định, nhưng vận chuyển đắt hơn làm giảm lãi."),
-    "HAI": Company("Hải Đăng", "Vận tải", 30, 9, (5, -4, 2, 1),
+    "CONTROL": Company("Control", "Vận tải", 30, 9, (5, -4, 2, 1),
                    "Đơn hàng tăng khi sức mua tăng. Nhiên liệu đắt làm chi phí đội lên."),
 }
+LEGACY_SYMBOLS = {"MAY": "KITSUNE", "GIO": "DRAGON", "LUA": "VENOM", "HAI": "CONTROL"}
 
 
 @dataclass(frozen=True)
@@ -227,6 +235,11 @@ class Market:
             CREATE INDEX IF NOT EXISTS market_sent ON market_transfers(guild,sender,created DESC);
             CREATE INDEX IF NOT EXISTS market_received ON market_transfers(guild,recipient,created DESC);
         """)
+        # Rename both tables atomically without recalculating balances or purchase prices.
+        renames = [(new, old) for old, new in LEGACY_SYMBOLS.items()]
+        with db:
+            db.executemany("UPDATE market_positions SET symbol=? WHERE symbol=?", renames)
+            db.executemany("UPDATE market_trades SET symbol=? WHERE symbol=?", renames)
 
     def account(self, guild, user):
         with self.db:

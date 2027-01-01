@@ -59,7 +59,7 @@ class EconomyTests(unittest.TestCase):
         self.assertEqual(label(83277), "31/12 · 00:00")
 
     def test_fifteen_minute_intervals_across_midnight(self):
-        start = int(datetime(2026, 12, 31, 23, 45, tzinfo=VN).timestamp())
+        start = int(datetime(2026, 12, 30, 23, 45, tzinfo=VN).timestamp())
         with patch("market.time.time", return_value=start) as clock:
             q = quarter()
             for k in range(96):
@@ -68,7 +68,21 @@ class EconomyTests(unittest.TestCase):
                 self.assertEqual(next_report(quarter()), clock.return_value + 900)
                 clock.return_value += 899
                 self.assertEqual(quarter(), q + k)
-            self.assertEqual(label(q+1), "01/01 · 00:00")
+            self.assertEqual(label(q+1), "31/12 · 00:00")
+
+    def test_minute_cutover_and_midnight(self):
+        start = int(datetime(2027, 1, 1, 9, 40, tzinfo=VN).timestamp())
+        with patch("market.time.time", return_value=start - 1) as clock:
+            old = quarter()
+            self.assertEqual(label(old), "01/01 · 09:30")
+            self.assertEqual(next_report(old), start)
+            for k in range(1440):
+                clock.return_value = start + k * 60
+                self.assertEqual(quarter(), old + 1 + k)
+                self.assertEqual(next_report(quarter()), clock.return_value + 60)
+                clock.return_value += 59
+                self.assertEqual(quarter(), old + 1 + k)
+            self.assertEqual(label(old + 1 + 860), "02/01 · 00:00")
 
 
 class PortfolioTests(unittest.TestCase):
@@ -81,11 +95,28 @@ class PortfolioTests(unittest.TestCase):
         self.addCleanup(clock.stop)
         self.engine.account(7, 8)
 
-    def order(self, qty, side="buy", request=1, code="LUA"):
+    def order(self, qty, side="buy", request=1, code="VENOM"):
         return Order(7, 8, code, side, qty, self.clock.return_value, request)
 
     def account(self):
         return self.engine.account(7, 8)
+
+    def test_legacy_symbols_preserve_positions_and_history_on_restart(self):
+        db = self.store.db
+        expected = {}
+        for i, (old, new) in enumerate([("MAY", "KITSUNE"), ("GIO", "DRAGON"),
+                                        ("LUA", "VENOM"), ("HAI", "CONTROL")], 1):
+            db.execute("INSERT INTO market_positions VALUES(7,8,?,?,?)", (old, i, 123*i))
+            db.execute("INSERT INTO market_trades VALUES(?,7,8,?,'buy',?,123,100,456)", (i, old, i))
+            expected[new] = (i, 123*i)
+        db.commit()
+        for _ in range(2):
+            engine = Market(db)
+            self.assertEqual(engine.read_account(7, 8).holdings, expected)
+            self.assertEqual(engine.read_account(7, 8).cash, CAPITAL)
+            self.assertEqual([tuple(r) for r in engine.history(7, 8)],
+                             [("buy", s, expected[s][0], 123, 456) for s in reversed(expected)])
+            self.assertEqual(engine.ranking(7, 100), [(8, self.account().equity(100))])
 
     def test_portfolio_cost_and_value_after_reports(self):
         first = self.order(20)
@@ -94,9 +125,9 @@ class PortfolioTests(unittest.TestCase):
         self.clock.return_value = 101
         second = self.order(10, request=2)
         self.engine.execute(second)
-        self.assertEqual(self.account().holdings["LUA"], (30, first.total + second.total))
+        self.assertEqual(self.account().holdings["VENOM"], (30, first.total + second.total))
         self.engine.execute(self.order(15, "sell", 3))
-        self.assertEqual(self.account().holdings["LUA"], (15, (first.total + second.total + 1)//2))
+        self.assertEqual(self.account().holdings["VENOM"], (15, (first.total + second.total + 1)//2))
         self.engine.execute(self.order(15, "sell", 4))
         self.assertFalse(self.account().holdings)
         self.assertEqual(self.account().cash, CAPITAL + (second.price - first.price) * 20)
@@ -132,11 +163,11 @@ class PortfolioTests(unittest.TestCase):
             self.engine.execute(second)
         with self.assertRaises(TradeError):
             self.engine.execute(self.order(qty+1, "sell", 3))
-        self.assertEqual(self.account().holdings["LUA"][0], qty)
+        self.assertEqual(self.account().holdings["VENOM"][0], qty)
 
     def test_stale_preview_even_when_still_affordable(self):
         snapshot = self.account()
-        self.engine.execute(self.order(1, code="GIO"))
+        self.engine.execute(self.order(1, code="DRAGON"))
         with self.assertRaisesRegex(TradeError, "Danh mục đã thay đổi"):
             self.engine.execute(self.order(1, request=2), expected=snapshot)
         self.assertEqual(len(self.engine.history(7, 8)), 1)
@@ -157,7 +188,7 @@ class PortfolioTests(unittest.TestCase):
         self.assertFalse(self.engine.account(7, 9).holdings)
         self.assertFalse(self.engine.history(19, 8))
         self.assertEqual(self.engine.ranking(19, 101), [(8, CAPITAL)])
-        expected = CAPITAL + 5 * (quotes(101)["LUA"].price - order.price)
+        expected = CAPITAL + 5 * (quotes(101)["VENOM"].price - order.price)
         self.assertEqual(dict(self.engine.ranking(7, 101)), {8: expected, 9: CAPITAL})
 
     def test_restart_and_coexistence(self):
@@ -174,7 +205,7 @@ class PortfolioTests(unittest.TestCase):
             try:
                 engine = Market(b.db)
                 self.assertEqual(engine.account(7, 8).cash, CAPITAL - order.total)
-                self.assertEqual(engine.account(7, 8).holdings["LUA"][0], 5)
+                self.assertEqual(engine.account(7, 8).holdings["VENOM"][0], 5)
                 self.assertEqual(len(engine.history(7, 8)), 1)
                 self.assertEqual(b.rule(7, "poll"), {"role:99"})
             finally:
@@ -199,7 +230,7 @@ class TransferTests(unittest.TestCase):
                 engine.account(7, 8)
                 engine.account(7, 9)
                 with patch("market.quarter", return_value=100):
-                    engine.execute(Order(7, 8, "GIO", "buy", 5, 100, 20))
+                    engine.execute(Order(7, 8, "DRAGON", "buy", 5, 100, 20))
                 before = engine.account(7, 8)
                 self.assertEqual(engine.transfer(self.tx, expected=before.cash), before.cash-5000)
             finally:
@@ -338,10 +369,10 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             self.engine.account(guild, user)
         with patch("market.quarter", return_value=100), patch("cogs.market.quarter", return_value=100):
             for request, (guild, user, code, side, qty) in enumerate([
-                (7, 8, "MAY", "buy", 12), (7, 8, "MAY", "sell", 5),
-                (7, 8, "GIO", "buy", 4), (7, 8, "LUA", "buy", 3),
-                (7, 8, "LUA", "sell", 3), (7, 9, "HAI", "buy", 1),
-                (19, 8, "HAI", "buy", 2),
+                (7, 8, "KITSUNE", "buy", 12), (7, 8, "KITSUNE", "sell", 5),
+                (7, 8, "DRAGON", "buy", 4), (7, 8, "VENOM", "buy", 3),
+                (7, 8, "VENOM", "sell", 3), (7, 9, "CONTROL", "buy", 1),
+                (19, 8, "CONTROL", "buy", 2),
             ], 1):
                 self.engine.execute(Order(guild, user, code, side, qty, 100, request))
             before = self.engine.db.total_changes
@@ -355,9 +386,9 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         fields = {f.name: f.value for f in embed.fields}
         rows = fields["Số lượng và giá trị theo công ty"].splitlines()
         self.assertEqual(len(rows), len(COMPANIES))
-        for code, qty in {"MAY": 7, "GIO": 4, "LUA": 0, "HAI": 0}.items():
+        for code, qty in {"KITSUNE": 7, "DRAGON": 4, "VENOM": 0, "CONTROL": 0}.items():
             row = next(line for line in rows if code in line)
-            self.assertIn(COMPANIES[code].name, row)
+            self.assertIn(COMPANIES[code].industry, row)
             self.assertIn(f"**{qty} cổ phiếu**", row)
             value = qty * quotes(100)[code].price
             self.assertIn(f"{value:,} điểm".replace(",", "."), row)
@@ -401,6 +432,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         reply = i.response.send_message.call_args.kwargs
         self.assertTrue(reply["ephemeral"])
         guide = reply["embed"]
+        self.assertIn("1 phút", guide.fields[-1].value)
+        self.assertTrue(all(code in guide.fields[-2].value for code in COMPANIES))
         for cmd in group.commands:
             self.assertIn(f"/market {cmd.name}", guide.fields[0].value)
         for page in PAGES.values():
@@ -454,14 +487,14 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         await preview.confirm.callback(i)
         updated = i.response.edit_message.call_args.kwargs["view"]
         self.assertFalse(updated.sell.disabled)
-        self.assertEqual(self.engine.account(7, 8).holdings["MAY"][0], 5)
+        self.assertEqual(self.engine.account(7, 8).holdings["KITSUNE"][0], 5)
         await updated.sell.callback(i)
         form = i.response.send_modal.call_args.args[0]
         form.quantity._value = "3"
         await form.on_submit(i)
         preview = i.response.edit_message.call_args.kwargs["view"]
         await preview.cancel.callback(i)
-        self.assertEqual(self.engine.account(7, 8).holdings["MAY"][0], 5)
+        self.assertEqual(self.engine.account(7, 8).holdings["KITSUNE"][0], 5)
 
     async def test_revoke_access_while_typing(self):
         i = interaction()

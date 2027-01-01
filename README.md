@@ -13,8 +13,8 @@ Mỗi người bắt đầu với **100.000 điểm mô phỏng** trên từng s
 - `/market top` mở riêng bảng xếp hạng tổng tài sản trong server. Bạn thấy 10 người đứng đầu và vị trí của mình. Những người có tài sản bằng nhau cùng hạng. Xem bảng không tạo tài khoản.
 
 1. **Bảng giá** hiển thị tin kinh tế, giá từng mã, thay đổi từ quý trước và biểu đồ nến Nhật 12 quý từ trái sang phải. Mỗi mã có thang giá riêng.
-2. Chọn công ty để xem **Báo cáo**. Bốn mã hư cấu gồm MAY (điện toán), GIO (điện gió), LUA (thực phẩm) và HAI (vận tải). Chọn một quý bên dưới biểu đồ để xem bốn mức giá của quý đó.
-3. Nhấn **Mua** hoặc **Bán**, nhập số cổ phiếu nguyên rồi xem lại giá, số dư và số cổ phiếu trước và sau giao dịch. Chỉ nút **Xác nhận** mới thực hiện giao dịch. Bạn có 2 phút để xác nhận. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh.
+2. Chọn công ty để xem **Báo cáo**. Bốn mã hư cấu gồm KITSUNE (điện toán), DRAGON (điện gió), VENOM (thực phẩm) và CONTROL (vận tải). Chọn một quý bên dưới biểu đồ để xem bốn mức giá của quý đó.
+3. Nhấn **Mua** hoặc **Bán**, nhập số cổ phiếu nguyên rồi xem lại giá, số dư và số cổ phiếu trước và sau giao dịch. Chỉ nút **Xác nhận** mới thực hiện giao dịch. Hãy xác nhận trước khi sang phút mới. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh.
 4. **Danh mục** hiển thị số cổ phiếu, giá vốn trung bình và lãi lỗ đầu tư đã loại trừ điểm chuyển và nhận. **Giao dịch** hiển thị 10 lần mua bán và 10 lần chuyển hoặc nhận điểm mới nhất. **Xếp hạng** tính tổng tài sản bằng điểm còn lại cộng giá trị cổ phiếu. Thành viên khác xem được tên và tổng tài sản trên bảng xếp hạng.
 5. Nhấn **Cập nhật** để xem giá mới. Sau 10 phút không thao tác, gõ lại `/market menu`. Đóng menu hoặc khởi động lại bot không xóa danh mục.
 
@@ -30,7 +30,7 @@ Bot vẽ PNG bằng Pillow trên máy và cần quyền **Attach Files** trong k
 
 ### Thời gian và cách tính giá
 
-Mỗi quý kéo dài 15 phút, bắt đầu vào phút 00, 15, 30 và 45 mỗi giờ theo giờ Việt Nam. Mỗi giờ thực tương ứng một năm trong game. Bot tính giá theo đồng hồ khi bạn mở hoặc cập nhật bảng, kể cả khi máy từng tắt. Không cần online liên tục để giữ cổ phiếu.
+Mỗi quý kéo dài 1 phút, bắt đầu vào giây 00 theo giờ Việt Nam. Bốn phút thực tương ứng một năm trong game. Bot tính giá theo đồng hồ khi bạn mở hoặc cập nhật bảng, kể cả khi máy từng tắt. Không cần online liên tục để giữ cổ phiếu.
 
 Mô hình dùng chu kỳ 16 bản tin hư cấu cùng chu kỳ năng suất riêng của từng ngành. Sức mua, năng lượng, tín dụng và nhu cầu công nghệ tác động tới lợi nhuận mỗi cổ phiếu. Giá bằng lợi nhuận mỗi cổ phiếu nhân hệ số ngành và làm tròn đến điểm nguyên. Giá không phụ thuộc vào lựa chọn của người chơi. Đây là mô phỏng giáo dục đơn giản, không dùng dữ liệu giao dịch thật.
 

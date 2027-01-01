@@ -66,8 +66,8 @@ def overview(q, selected):
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, WIDTH, 93), fill=BAND)
     text(draw, 44, 46, "MÃ", 30, MUTED, bold=True)
-    text(draw, 337, 46, "GIÁ", 30, MUTED, bold=True, align="r")
-    text(draw, 562, 46, "Δ QUÝ", 30, MUTED, bold=True, align="r")
+    text(draw, 365, 46, "GIÁ", 30, MUTED, bold=True, align="r")
+    text(draw, 579, 46, "Δ QUÝ", 30, MUTED, bold=True, align="r")
     text(draw, 886, 46, "12 QUÝ GẦN NHẤT", 30, MUTED, bold=True, align="m")
     for index, (code, company) in enumerate(COMPANIES.items()):
         top = 94 + index * row_height
@@ -76,10 +76,10 @@ def overview(q, selected):
         if code == selected:
             draw.rectangle((0, top, WIDTH, top+row_height-1), fill="#16253C")
             draw.rectangle((0, top, 8, top+row_height-1), fill=ACCENT)
-        text(draw, 44, mid-21, code, 52, ACCENT if code == selected else WHITE, bold=True)
-        text(draw, 44, mid+36, company.name, 30, MUTED)
-        text(draw, 337, mid-2, bars[-1].close, 51, bold=True, align="r")
-        text(draw, 562, mid-2, percent(q, code), 42, color(bars[-1]), bold=True, align="r")
+        text(draw, 44, mid-21, code, 39, ACCENT if code == selected else WHITE, bold=True)
+        text(draw, 44, mid+32, company.industry, 30, MUTED)
+        text(draw, 365, mid-2, bars[-1].close, 51, bold=True, align="r")
+        text(draw, 579, mid-2, percent(q, code), 40, color(bars[-1]), bold=True, align="r")
         y = scale(top+row_height-21, top+22, min(b.low for b in bars), max(b.high for b in bars))
         for k in (0, 4, 8, 12):
             x = 616 + k * 45
@@ -104,7 +104,7 @@ def detail(q, code, focus):
     image = Image.new("RGB", (WIDTH, 934), BASE)
     draw = ImageDraw.Draw(image)
     text(draw, 42, 55, code, 53, WHITE, bold=True)
-    text(draw, 203, 57, COMPANIES[code].name, 36, MUTED)
+    text(draw, 375, 57, COMPANIES[code].industry, 36, MUTED)
     text(draw, 905, 55, bars[-1].close, 52, WHITE, align="r", bold=True)
     text(draw, 1156, 55, percent(q, code), 45, color(bars[-1]), align="r", bold=True)
     draw.rectangle((0, 112, WIDTH, 195), fill=BAND)
