@@ -10,7 +10,7 @@ from discord.ext import commands
 
 import fruit_art as art
 from cogs.access import allowed
-from fruit import (CATALOG, NEXT_TIER, POOLS, TIERS, UPGRADE_COUNT, Collection,
+from fruit import (CATALOG, NEXT_TIER, POOLS, ROLL_COST, TIERS, UPGRADE_COUNT, Collection,
                    describe, parse_items, rate, tier_rate, token_value)
 from market import TradeError
 
@@ -289,12 +289,14 @@ class FruitCog(commands.Cog):
             await asyncio.sleep(5)
             view = Menu(self, i, "random")
             status = self.db.roll_status(*key)
-            view.button("Mở tiếp miễn phí" if status.remaining else "Đã hết lượt",
+            remaining = self.db.cash(*key)
+            view.button(f"Mở tiếp ({token_value(ROLL_COST)})" if status.remaining else "Đã hết lượt",
                         lambda x: self.open(x, "random"), 1, disabled=not status.remaining,
                         style=discord.ButtonStyle.success)
             view.nav()
             embed = card(f"Bạn nhận được {name}!", f"**{fruit.tier}** · Giá trị **{token_value(fruit.score)}**\n"
-                         "Đã thêm 1 trái vào kho của bạn.", int(TIERS[fruit.tier][1:], 16))
+                         f"Đã trừ **{token_value(ROLL_COST)}** từ ví Market (còn **{token_value(remaining)}**) "
+                         "và thêm 1 trái vào kho của bạn.", int(TIERS[fruit.tier][1:], 16))
             embed.description += "\n\n" + status.message()
             await present(i, embed, view, (art.showcase, (name,), "fruit.png"))
         finally:
@@ -313,11 +315,11 @@ class FruitCog(commands.Cog):
         if cmd == "bloxfruit":
             status = self.db.roll_status(gid, uid)
             embed = card("Common Chest", f"**{len(CATALOG)} fruit** · **{len(TIERS)} tier**\n"
-                         "Mỗi lần mở miễn phí nhận 1 trái ngẫu nhiên vào kho.\n\n" +
+                         f"Mỗi lần mở tốn **{token_value(ROLL_COST)}** từ ví Market để nhận 1 trái ngẫu nhiên vào kho.\n\n" +
                          "  ·  ".join(f"{t} **{tier_rate(t):.1%}**" for t in TIERS))
             embed.description += "\n\n" + status.message()
             picture = (art.banner, (), "common-chest.png")
-            view.button("Mở miễn phí" if status.remaining else "Đã hết lượt",
+            view.button(f"Mở · {token_value(ROLL_COST)}" if status.remaining else "Đã hết lượt",
                         lambda x: self.open(x, "random"), 1, disabled=not status.remaining,
                         style=discord.ButtonStyle.success)
             view.button("Tỷ lệ từng trái", view.catalog, 1, style=discord.ButtonStyle.primary)
@@ -406,17 +408,17 @@ class FruitCog(commands.Cog):
         await present(i, embed, picture=(art.distribution, (), "tiers.png"), fresh=True)
 
     bloxfruit = app_commands.Group(name="bloxfruit", description="Bộ sưu tập fruit", guild_only=True)
-    random_group = app_commands.Group(name="random", description="Nhận fruit miễn phí", guild_only=True)
+    random_group = app_commands.Group(name="random", description="Mở Common Chest bằng token Market", guild_only=True)
     storage = app_commands.Group(name="storage", description="Kho đồ cá nhân", guild_only=True)
     upgrade = app_commands.Group(name="upgrade", description="Nâng cấp fruit", guild_only=True)
     upgarde = app_commands.Group(name="upgarde", description="Tên khác của /upgrade", guild_only=True)
     show = app_commands.Group(name="show", description="Khoe bộ sưu tập", guild_only=True)
 
-    @bloxfruit.command(name="gacha", description="Mở Common Chest miễn phí và xem tỷ lệ từng trái")
+    @bloxfruit.command(name="gacha", description=f"Mở Common Chest ({token_value(ROLL_COST)}) và xem tỷ lệ từng trái")
     async def home(self, i: discord.Interaction):
         await self.open(i, "bloxfruit", fresh=True)
 
-    @random_group.command(name="common", description="Mở Common Chest miễn phí, nhận lại 3 lượt sau 24 giờ từ lượt thứ 3")
+    @random_group.command(name="common", description=f"Mở Common Chest tốn {token_value(ROLL_COST)}, nhận lại 3 lượt sau 24 giờ từ lượt thứ 3")
     async def common(self, i: discord.Interaction):
         await self.open(i, "random", fresh=True)
 

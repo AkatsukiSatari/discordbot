@@ -16,6 +16,7 @@ NEXT_TIER = dict(zip(TIERS, tuple(TIERS)[1:]))
 UPGRADE_COUNT = 8
 DAY = 86400
 ROLL_LIMIT = 3
+ROLL_COST = 50_000
 # Excel percentages in tenths of a percent. Rare is displayed as Epic.
 TIER_WEIGHTS = {"Common": 550, "Uncommon": 250, "Epic": 120, "Legendary": 65, "Mythical": 15}
 
@@ -109,7 +110,7 @@ class RollStatus:
         if self.reset_at is not None:
             return (f"Bạn đã dùng hết {ROLL_LIMIT} lượt. Có lại đủ {ROLL_LIMIT} lượt "
                     f"<t:{self.reset_at}:R> (<t:{self.reset_at}:f>).")
-        return (f"Còn **{self.remaining}/{ROLL_LIMIT}** lượt miễn phí. "
+        return (f"Còn **{self.remaining}/{ROLL_LIMIT}** lượt ({token_value(ROLL_COST)}/lượt). "
                 f"Sau lượt thứ {ROLL_LIMIT}, chờ 24 giờ để nhận lại đủ lượt.")
 
 
@@ -135,6 +136,15 @@ class Collection:
             );
             CREATE INDEX IF NOT EXISTS fruit_roll_history
                 ON fruit_actions(guild,user,created) WHERE action='roll';
+            CREATE TABLE IF NOT EXISTS market_accounts (
+                guild INTEGER, user INTEGER, cash INTEGER NOT NULL CHECK(cash >= 0),
+                PRIMARY KEY(guild,user)
+            );
+            CREATE TABLE IF NOT EXISTS fruit_cash (
+                request INTEGER, guild INTEGER NOT NULL, user INTEGER, delta INTEGER NOT NULL,
+                PRIMARY KEY(request,user)
+            );
+            CREATE INDEX IF NOT EXISTS fruit_cash_owner ON fruit_cash(guild,user);
             -- Legacy sales reserved stock without debiting it. Closing them releases it once.
             UPDATE fruit_offers SET status='cancelled' WHERE status='open' AND price>0;
         """)
@@ -156,6 +166,27 @@ class Collection:
             raise TradeError("Không đặt cùng một loại fruit ở cả hai phía.")
         if high * 2 > low * 3:
             raise TradeError("Chênh lệch quá 50% giá trị bên thấp hơn.")
+
+    def cash(self, guild, user):
+        row = self.db.execute("SELECT cash FROM market_accounts WHERE guild=? AND user=?",
+                              (guild, user)).fetchone()
+        if not row:
+            raise TradeError("Hãy mở /market menu để tạo ví trước.")
+        return row[0]
+
+    def _pay(self, request, guild, user, delta):
+        balance = self.cash(guild, user)
+        if balance + delta < 0:
+            missing = -delta - balance
+            raise TradeError(
+                f"Số token để đổi 1 lần random chest common là {token_value(ROLL_COST)}, "
+                f"bạn còn thiếu {token_value(missing)}."
+            )
+        new_balance = balance + delta
+        self.db.execute("UPDATE market_accounts SET cash=? WHERE guild=? AND user=?",
+                        (new_balance, guild, user))
+        self.db.execute("INSERT INTO fruit_cash VALUES (?,?,?,?)", (request, guild, user, delta))
+        return new_balance
 
     def _record(self, request, guild, user, action, details, now):
         result = self.db.execute("INSERT OR IGNORE INTO fruit_actions VALUES(?,?,?,?,?,?)",
@@ -219,12 +250,14 @@ class Collection:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
+            self.cash(guild, user)
             status = self.roll_status(guild, user, now=now)
             if not status.remaining:
                 raise TradeError(status.message())
             tier = weighted_choice(TIER_WEIGHTS)
             name = weighted_choice(POOLS[tier])
-            self._record(request, guild, user, "roll", {"received": name}, now)
+            self._record(request, guild, user, "roll", {"received": name, "cost": ROLL_COST}, now)
+            self._pay(request, guild, user, -ROLL_COST)
             self._credit(guild, user, {name: 1})
             return name
 

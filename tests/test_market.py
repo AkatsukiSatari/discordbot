@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 
 from cogs.market import Confirmation, Dashboard, MarketCog, PAGES, TradeForm
+from fruit import Collection
 from market import (CAPITAL, COMPANIES, CYCLE, Market, Order, TradeError, Transfer, candles,
                     VN, label, market_state, next_report, quarter, quotes)
 from storage import Store
@@ -409,6 +410,19 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields["token"], "95.000")
         self.assertIn("+0 token", fields["Lãi/lỗ đầu tư"])
         self.assertEqual(fields["Token nhận trừ token chuyển"], "-5.000")
+
+    async def test_profile_and_portfolio_exclude_fruit_chest_spend_from_profit(self):
+        i = interaction()
+        self.engine.account(7, 8)
+        Collection(self.engine.db).roll(7, 8, 99)
+        await self.cog.market.get_command("profile").callback(self.cog, i)
+        embed = i.response.send_message.call_args.kwargs["embed"]
+        fields = {f.name: f.value for f in embed.fields}
+        self.assertEqual(fields["token"], "50.000")
+        self.assertEqual(fields["Tổng tài sản"], "**50.000**")
+        self.assertIn("+0 token", fields["Lãi/lỗ đầu tư"])
+        portfolio = Dashboard(self.engine, 7, 8, "portfolio").embed
+        self.assertIn("**+0 token**", portfolio.fields[1].value)
 
     async def test_top_read_only_ties_and_own_rank(self):
         i = interaction()

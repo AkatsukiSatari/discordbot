@@ -4,12 +4,12 @@ Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, ch
 
 ## Bộ sưu tập fruit
 
-Mỗi người có **3 lượt mở Common Chest miễn phí** trong từng server. Lượt thứ 3 bắt đầu thời gian chờ 24 giờ. Hết thời gian chờ, cả 3 lượt được cấp lại cùng lúc. Lệnh và nút mở dùng chung lượt. Bot lưu lịch sử qua các lần khởi động lại. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Nhận trái không làm thay đổi số dư ví Market. Bot đã gỡ chợ fruit. Người chơi không cần tạo ví Market.
+Mỗi người có **3 lượt mở Common Chest** trong từng server, mỗi lượt tốn **50.000 token** trừ trực tiếp từ ví `/market` (cần mở `/market menu` trước để tạo ví). Lượt thứ 3 bắt đầu thời gian chờ 24 giờ. Hết thời gian chờ, cả 3 lượt được cấp lại cùng lúc. Lệnh và nút mở dùng chung lượt. Bot lưu lịch sử qua các lần khởi động lại. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Khoản chi mở Common Chest được tách riêng khỏi chỉ số lãi/lỗ đầu tư cổ phiếu trên `/market profile`. Bot đã gỡ chợ fruit.
 
 | Lệnh | Cách dùng |
 | --- | --- |
-| `/bloxfruit gacha` | Mở Common Chest, xem tỷ lệ tier và tỷ lệ từng trái trong 44 loại. |
-| `/random common` | Nhận một trái miễn phí. Bot lưu vào kho trước khi hiển thị GIF 5 giây và kết quả. |
+| `/bloxfruit gacha` | Mở Common Chest (50.000 token), xem tỷ lệ tier và tỷ lệ từng trái trong 44 loại. |
+| `/random common` | Trả 50.000 token từ ví Market để nhận một trái ngẫu nhiên. Bot lưu vào kho trước khi hiển thị GIF 5 giây và kết quả. |
 | `/storage fruit` | Xem số lượng, tier, giá trị token mỗi trái và số đang chờ đổi. |
 | `/upgrade fruit` hoặc `/upgarde fruit` | Chọn 8 trái cùng tier, xem tỷ lệ ở bậc kế tiếp rồi xác nhận để nhận một trái ngẫu nhiên ở bậc đó. |
 | `/trade` | Đề nghị đổi trái trong cùng server. Mỗi bên tối đa 5 loại, ví dụ `Rocket*3` đổi `Spin*2`. Tổng giá trị bên cao hơn tối đa bằng 150% bên thấp hơn. |
