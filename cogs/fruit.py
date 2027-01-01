@@ -1,4 +1,4 @@
-"""Discord views for a fixed-price collectible shop and per-guild exchange."""
+"""Discord views for the illustrated catalog and per-guild exchange."""
 import asyncio
 import logging
 import secrets
@@ -59,8 +59,9 @@ def page_slice(values, page):
 
 
 def summary(offer):
-    return (describe(offer.give) + (" ⇄ " + describe(offer.want)
-            if offer.want else " · " + money(offer.price)))
+    if offer.want:
+        return f"{describe(offer.give)} ⇄ {describe(offer.want)}"
+    return f"{describe(offer.give)} · {money(offer.price)}"
 
 
 class Menu(ui.View):
@@ -85,7 +86,8 @@ class Menu(ui.View):
 
     def button(self, text, handler, row, *, disabled=False, style=discord.ButtonStyle.secondary):
         button = ui.Button(label=text, row=row, style=style, disabled=disabled)
-        button.callback = handler
+        if handler is not None:
+            button.callback = handler
         self.add_item(button)
 
     def select(self, hint, options, handler, row=0):
@@ -139,34 +141,13 @@ class Menu(ui.View):
         view.select("Chọn tier", [
             discord.SelectOption(label=t, value=t, default=t == tier) for t in TIERS
         ], view.catalog)
-        options = [discord.SelectOption(label=n, value=n, description=money(CATALOG[n].price))
-                   for n in names if CATALOG[n].price is not None]
-
-        async def choose(click, name):
-            fruit = CATALOG[name]
-            cash = self.db.cash(self.gid, self.owner)
-            price = fruit.price
-            if cash < price:
-                raise TradeError(f"Bạn có {money(cash)}, cần {money(price)} để mua {name}.")
-
-            def buy(request):
-                self.db.buy(self.gid, self.owner, name, price, request)
-                return f"Đã thêm **{name}** vào kho · −{money(price)}"
-
-            await view.confirm(click, f"Mua {name} · {tier}",
-                               f"Nhận đúng **1 {name}** với giá **{money(price)}**.\n"
-                               f"Ví Market  {money(cash)} → {money(cash-price)}", buy,
-                               "Xác nhận mua", lambda x: view.catalog(x, tier, page))
-
-        if options:
-            view.select("Chọn fruit để xem giá và xác nhận", options, choose, 1)
         view.pages(page, pages, lambda click, p: view.catalog(click, tier, p))
         view.button("Về Common Chest", lambda click: self.cog.open(click, "bloxfruit"), 3)
         view.nav()
         title = f"{tier} · {len(all_names)} loại"
         embed = card(title, "\n".join(f"**{n}** · {money(CATALOG[n].price)}" for n in names),
                      int(TIERS[tier][1:], 16))
-        embed.set_footer(text="Chọn đúng fruit muốn nhận • Giá chưa niêm yết sẽ không thể mua")
+        embed.set_footer(text="Giá trị tham khảo cho trao đổi • Danh mục chỉ để xem")
         await present(i, embed, view, (art.table, (title, names), "catalog.png"))
         self.stop()
 
@@ -234,6 +215,7 @@ class PostForm(ui.Modal):
         await v.confirm(i, "Kiểm tra trước khi đăng", text + "\nMọi người trong server đều có thể nhận tin.",
                         post, "Đăng trong 24 giờ", lambda x: v.cog.open(x, v.cmd))
 
+
 class FruitCog(commands.Cog):
     def __init__(self, store):
         self.db = Collection(store.db)
@@ -251,19 +233,20 @@ class FruitCog(commands.Cog):
         except TradeError:
             wallet = "Mở `/market menu` để tạo ví."
         if cmd == "bloxfruit":
-            embed = card("Common Chest", wallet + "\nChọn một fruit, xem giá rồi xác nhận mua.\n"
-                         "Xem ảnh miễn phí không thêm fruit vào kho.")
-            if not any(f.price is not None for f in CATALOG.values()):
-                embed.add_field(name="Chưa có bảng giá", value="Bạn vẫn có thể xem đủ 44 fruit ở mục Danh sách.")
+            embed = card("Common Chest · Danh mục", wallet + "\n"
+                         f"**{len(CATALOG)} fruit** · **{len(TIERS)} tier**\n"
+                         "Chỉ xem hình và giá trị. Xem ảnh không trừ $ hoặc thêm fruit vào kho.")
             picture = (art.banner, (), "common-chest.png")
             view.select("Chọn loại chest", [discord.SelectOption(label="Common Chest", value="Common")],
                         view.catalog)
-            view.button("Danh sách", view.catalog, 1, style=discord.ButtonStyle.success)
+            view.button("Danh sách", view.catalog, 1, style=discord.ButtonStyle.primary)
             view.button("Xem ảnh ngẫu nhiên", lambda x: self.open(x, "random"), 1)
             view.button("Tỷ lệ bộ sưu tập", self.distribution, 1)
         elif cmd == "random":
-            name = secrets.choice([k for k, f in CATALOG.items() if f.tier == "Common"])
-            embed = card(name + " · Common", "Ảnh minh họa miễn phí · Không thay đổi ví hoặc kho.")
+            name = secrets.choice(tuple(CATALOG))
+            f = CATALOG[name]
+            embed = card(f"{name} · {f.tier}", f"{money(f.price)} · Ảnh minh họa miễn phí. Ví và kho giữ nguyên.",
+                         int(TIERS[f.tier][1:], 16))
             picture = (art.showcase, (name,), "illustration.gif")
             view.button("Xem ảnh khác", lambda x: self.open(x, "random"), 1)
         elif cmd in ("storage", "show"):
@@ -312,7 +295,7 @@ class FruitCog(commands.Cog):
                 embed.add_field(name="Chưa có tin", value="Tin mới sẽ hiện ở đây.")
             embed.set_footer(text="Tin có hiệu lực 24 giờ • Chỉ người đầu tiên xác nhận thành công nhận được lô")
             async def create(click):
-                if not any(t > s+d for t,s,d in self.db.inventory(gid, uid).values()):
+                if not any(t > s+d for t, s, d in self.db.inventory(gid, uid).values()):
                     raise TradeError("Chưa có fruit khả dụng trong kho.")
                 await click.response.send_modal(PostForm(view))
             view.button("Tạo đề nghị" if trade else "Đăng bán", create, 1, style=discord.ButtonStyle.success)
@@ -339,11 +322,11 @@ class FruitCog(commands.Cog):
     sell = app_commands.Group(name="sell", description="Đăng bán trong server", parent=ah)
     show = app_commands.Group(name="show", description="Khoe bộ sưu tập", guild_only=True)
 
-    @bloxfruit.command(name="gacha", description="Mở Common Chest và chọn trước fruit muốn mua")
+    @bloxfruit.command(name="gacha", description="Xem danh mục Common Chest, ảnh, tier và giá trị fruit")
     async def home(self, i: discord.Interaction):
         await self.open(i, "bloxfruit", fresh=True)
 
-    @random_group.command(name="common", description="Xem ảnh động một fruit Common miễn phí, không nhận vật phẩm")
+    @random_group.command(name="common", description="Xem ảnh động trong bộ sưu tập miễn phí, không nhận vật phẩm")
     async def common(self, i: discord.Interaction):
         await self.open(i, "random", fresh=True)
 

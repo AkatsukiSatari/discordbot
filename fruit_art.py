@@ -51,7 +51,7 @@ def banner():
     place(im, "Common Chest", 678, 145, 268)
     label(d, 38, 42, "W I N G S B E A T    /    0 1", 20, GOLD, True)
     label(d, 35, 103, "Common Chest", 51, TEXT, True)
-    label(d, 38, 161, "Chọn trước fruit bạn muốn sở hữu", 24, DIM)
+    label(d, 38, 161, "44 fruit   •   5 tier   •   Bộ sưu tập", 24, DIM)
     for i, name in enumerate(n for n, f in CATALOG.items() if f.tier == "Common"):
         place(im, name, 63+i*66, 232, 56)
     return png(im)
@@ -120,7 +120,9 @@ def showcase(name):
             size = 2+2*math.sin(3*angle)
             d.ellipse((x-size,y-size,x+size,y+size), fill=GOLD if k%2 else DIM)
         place(im, name, 250, 126+round(7*math.sin(a)), 140)
-        label(d, 250, 250, name, 31, TEXT, True, "m")
+        ink = TIERS[CATALOG[name].tier]
+        label(d, 250, 234, name, 29, ink, True, "m")
+        label(d, 250, 268, CATALOG[name].tier, 19, ink, True, "m")
         frames.append(im)
     data = BytesIO()
     frames[0].save(data, "GIF", save_all=True, append_images=frames[1:], duration=70, loop=0)

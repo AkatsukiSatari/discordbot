@@ -1,4 +1,4 @@
-"""Per-server collection, fixed-price purchases and player-to-player exchanges."""
+"""Per-server collection and player-to-player exchanges."""
 import json
 import re
 import time
@@ -185,16 +185,6 @@ class Collection:
     def check_post(self, guild, user, give):
         self.cash(guild, user)
         self._available(guild, user, give, int(time.time()))
-
-    def buy(self, guild, user, name, expected, request):
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
-            cost = self.value({name: 1})
-            if expected != cost:
-                raise TradeError("Giá vừa thay đổi. Vui lòng mở lại danh sách.")
-            self._record(request, guild, user, "buy", name, int(time.time()))
-            self._pay(request, guild, user, -cost)
-            self._credit(guild, user, {name: 1})
 
     def post(self, guild, user, give, request, *, price=None, want=None):
         with self.db:

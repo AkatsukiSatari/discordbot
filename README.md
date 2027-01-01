@@ -8,12 +8,14 @@ Mở `/market menu` để tạo ví cho server hiện tại. Ký hiệu **$** l�
 
 | Lệnh | Cách dùng |
 | --- | --- |
-| `/bloxfruit gacha` | Mở Common Chest. Chọn **Danh sách**, tier và fruit, kiểm tra tên cùng giá rồi mới xác nhận. Mỗi lần mua nhận đúng một fruit đã chọn. **Tỷ lệ bộ sưu tập** cho biết số mẫu của mỗi tier trên tổng số mẫu. |
-| `/random common` | Xem một ảnh động minh họa Common miễn phí. Ví và kho giữ nguyên. |
+| `/bloxfruit gacha` | Xem danh mục Common Chest. Chọn **Danh sách** để xem giá trị từng loại. **Tỷ lệ bộ sưu tập** cho biết số mẫu của mỗi tier trên tổng số mẫu. |
+| `/random common` | Xem ảnh động minh họa miễn phí trong bộ 44 fruit. Ví và kho giữ nguyên. |
 | `/storage fruit` | Xem tổng số lượng, tier, đơn giá, số đang rao bán và số đang giữ cho trao đổi. |
 | `/trade` | Đăng đề nghị cho cả server. Nhập hai danh sách, mỗi bên tối đa 5 loại. Ví dụ `Rocket*2, Spin`. Bên cao hơn có tổng giá trị tối đa bằng 150% bên thấp hơn. |
 | `/ah sell fruit` | Vào chợ, chọn **Đăng bán**, nhập một loại fruit và giá cả lô. Ví dụ `Rocket*2` với giá `50000` nghĩa là người mua nhận cả hai trái với tổng giá $50.000. |
 | `/show mytop` | Chia sẻ tối đa 5 loại có đơn giá cao nhất vào kênh hiện tại. Nút **Top 5** trong menu cho xem riêng. |
+
+Danh mục chỉ để tra cứu. Bản này không bán hộp, không bán lẻ từ bot và chưa có cơ chế cấp fruit ban đầu. Chợ và trao đổi chỉ áp dụng cho vật phẩm có sẵn trong kho.
 
 Tin chợ và đề nghị trao đổi hiển thị cho mọi người có quyền trong cùng server. Chọn **Tin của tôi** để gỡ sớm. Sau 24 giờ, fruit tự khả dụng trở lại, kể cả khi bot tắt. Tổng số trong kho bao gồm cả phần đang giữ cho tin. Khi nhiều người cùng xác nhận một tin, chỉ một giao dịch được ghi nhận.
 

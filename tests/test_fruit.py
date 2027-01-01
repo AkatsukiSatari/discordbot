@@ -39,24 +39,25 @@ class CollectionTests(unittest.TestCase):
         self.market = Market(self.store.db)
         self.db = Collection(self.store.db, fixture())
 
+    def seed(self, guild, user, name, price, request):
+        with self.store.db:
+            self.db._credit(guild, user, {name:1})
+            self.db._pay(request, guild, user, -price)
+
     def test_persistence_and_exact_balance(self):
-        self.db.buy(1, 11, "Blade", 100, 1)
+        self.seed(1,11,"Blade",100,1)
         self.store.close()
         self.setup_db()
-        self.assertEqual(self.db.inventory(1, 11), {"Blade": [1,0,0]})
-        self.assertEqual(self.db.cash(1, 11), CAPITAL-100)
-        self.assertEqual(self.market.fruit_flow(1, 11), -100)
-        for args in [("Blade", 100, 1), ("Ghost", 100, 2), ("Blade", 1, 3)]:
-            with self.assertRaises(TradeError):
-                self.db.buy(1, 11, *args)
-        self.assertEqual(self.db.cash(1, 11), CAPITAL-100)
-        self.assertFalse(self.db.inventory(2, 11))
+        self.assertEqual(self.db.inventory(1,11), {"Blade":[1,0,0]})
+        self.assertEqual(self.db.cash(1,11), CAPITAL-100)
+        self.assertEqual(self.market.fruit_flow(1,11), -100)
+        self.assertFalse(self.db.inventory(2,11))
         with self.assertRaises(TradeError):
-            self.db.buy(2, 11, "Blade", 100, 5)
+            self.db.cash(2,11)
 
     def test_listing_expiry_during_downtime(self):
         with patch("fruit.time.time", return_value=500):
-            self.db.buy(1, 11, "Blade", 100, 1)
+            self.seed(1, 11, "Blade", 100, 1)
             self.db.post(1, 11, {"Blade": 1}, 2, price=151)
             offer, = self.db.offers(1, "ah")
         self.store.close()
@@ -72,7 +73,7 @@ class CollectionTests(unittest.TestCase):
                 self.db.settle(1, 12, offer, 4)
 
     def test_buy_once_and_no_self_dealing(self):
-        self.db.buy(1, 11, "Blade", 100, 1)
+        self.seed(1, 11, "Blade", 100, 1)
         self.db.post(1, 11, {"Blade": 1}, 2, price=200)
         offer, = self.db.offers(1, "ah")
         for guild, buyer, cancel in [(1,11,False), (1,12,True), (2,12,False)]:
@@ -93,7 +94,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.db.cash(1, 13), CAPITAL)
 
     def test_insufficient_money_and_cancel(self):
-        self.db.buy(1, 11, "Blade", 100, 1)
+        self.seed(1, 11, "Blade", 100, 1)
         self.db.post(1, 11, {"Blade":1}, 2, price=CAPITAL+1)
         offer, = self.db.offers(1, "ah")
         with self.assertRaises(TradeError):
@@ -104,7 +105,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.db.cash(1, 12), CAPITAL)
 
     def test_failed_delivery_rolls_back_both_wallets_and_reopens_offer(self):
-        self.db.buy(1,11,"Blade",100,1)
+        self.seed(1,11,"Blade",100,1)
         self.db.post(1,11,{"Blade":1},2,price=750)
         offer, = self.db.offers(1,"ah")
         self.store.db.execute("""CREATE TRIGGER reject BEFORE UPDATE ON fruit_inventory
@@ -125,14 +126,14 @@ class CollectionTests(unittest.TestCase):
             with self.assertRaises(TradeError):
                 self.db.validate_trade({a:1},{b:1})
         self.db.validate_trade({"Blade":1},{"Ice":1})
-        self.db.buy(1,11,"Blade",100,1)
-        self.db.buy(1,11,"Ice",150,2)
+        self.seed(1,11,"Blade",100,1)
+        self.seed(1,11,"Ice",150,2)
         self.db.post(1,11,{"Blade":1,"Ice":1},3,want={"Spin":1})
         offer, = self.db.offers(1,"trade")
         with self.assertRaises(TradeError):
             self.db.settle(1,12,offer,4)
         self.assertEqual(self.db.inventory(1,11)["Ice"], [1,0,1])
-        self.db.buy(1,12,"Spin",250,5)
+        self.seed(1,12,"Spin",250,5)
         self.db.settle(1,12,offer,6)
         self.assertEqual(self.db.inventory(1,11), {"Spin":[1,0,0]})
         self.assertEqual(self.db.inventory(1,12), {"Ice":[1,0,0],"Blade":[1,0,0]})
@@ -145,9 +146,19 @@ class CollectionTests(unittest.TestCase):
                 parse_items(text)
         for n, f in enumerate(fixture().values()):
             if f.price:
-                self.db.buy(1,11,f.name,f.price,n+1)
-        self.db.buy(1,11,"Blade",100,33)
+                self.seed(1,11,f.name,f.price,n+1)
+        self.seed(1,11,"Blade",100,33)
         self.assertEqual(list(self.db.top(1,11)), ["Dragon East","Bomb","Spin","Light","Rocket"])
+
+    def test_user_price_list_and_limit(self):
+        db = Collection(self.store.db)
+        self.assertEqual(db.value({"Magnet":1}), 6000000)
+        self.assertEqual(db.value({"Eagle":1}), 550000)
+        self.assertEqual(db.value({"Dragon East":1, "Dragon West":1, "Dragon North":1}), 45000000)
+        self.assertTrue(all(f.price and f.price > 0 for f in CATALOG.values()))
+        db.validate_trade({"Venom":1}, {"Control":1})
+        with self.assertRaises(TradeError):
+            db.validate_trade({"Magnet":1}, {"Control":1, "Rocket":1})
 
 
 class MenuTests(unittest.IsolatedAsyncioTestCase):
@@ -184,25 +195,40 @@ class MenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cog.db.cash(7,8), CAPITAL)
         self.assertFalse(self.cog.db.inventory(7,8))
 
-    async def test_direct_purchase_and_sale(self):
+    async def test_permission_revocation_and_images(self):
         i = self.i
-        with patch.dict(CATALOG,fixture()):
-            await self.cog.open(i,"bloxfruit",fresh=True)
-            await self.view().catalog(i)
-            menu = next(m for m in self.view().children if m.row==1)
-            menu._values = ["Blade"]
-            await menu.callback(i)
-            self.assertIn("Blade",i.edit_original_response.call_args.kwargs["embed"].title)
-            await self.view().children[0].callback(i)
-            self.assertEqual(self.cog.db.inventory(7,8), {"Blade":[1,0,0]})
-            await self.cog.open(i,"ah")
-            await next(b for b in self.view().children if b.label=="Đăng bán").callback(i)
-            form = i.response.send_modal.call_args.args[0]
-            form.give._value, form.want._value = "Blade", "250"
-            i.id=8
-            await form.on_submit(i)
-            await self.view().children[0].callback(i)
-            self.assertEqual(self.cog.db.inventory(7,8)["Blade"], [1,1,0])
+        i.app_permissions.attach_files = True
+        await self.cog.open(i, "bloxfruit", fresh=True)
+        view = self.view()
+        msg = i.edit_original_response.call_args.kwargs
+        self.assertEqual(msg["attachments"][0].filename, "common-chest.png")
+        self.assertEqual(msg["embed"].image.url, "attachment://common-chest.png")
+        self.assertTrue(await view.interaction_check(i))
+        i.user.roles = []
+        i.client.store.rule.return_value = set()
+        self.assertFalse(await view.interaction_check(i))
+        self.assertEqual(self.cog.db.cash(7,8), CAPITAL)
+
+    async def test_read_only_catalog_and_player_listing(self):
+        i = self.i
+        await self.cog.open(i,"bloxfruit",fresh=True)
+        for tier in TIERS:
+            await self.view().catalog(i,tier)
+            self.assertFalse(any(m.row==1 for m in self.view().children))
+            self.assertEqual(self.cog.db.cash(7,8),CAPITAL)
+        await self.cog.open(i,"bloxfruit",fresh=True)
+        self.assertFalse(self.cog.db.inventory(7,8))
+        self.assertFalse(any("Mua" in str(getattr(b, "label", "")) for b in self.view().children))
+        with self.cog.db.db:
+            self.cog.db._credit(7,8,{"Blade":1})
+        await self.cog.open(i,"ah")
+        await next(b for b in self.view().children if b.label=="Đăng bán").callback(i)
+        form = i.response.send_modal.call_args.args[0]
+        form.give._value, form.want._value = "Blade", "250"
+        i.id=8
+        await form.on_submit(i)
+        await self.view().children[0].callback(i)
+        self.assertEqual(self.cog.db.inventory(7,8)["Blade"], [1,1,0])
 
     async def test_art(self):
         self.assertEqual(len(CATALOG),44)
