@@ -11,7 +11,7 @@ from discord.ext import commands
 import fruit_art as art
 from cogs.access import allowed
 from fruit import (CATALOG, NEXT_TIER, POOLS, TIERS, UPGRADE_COUNT, Collection,
-                   describe, parse_items, points, rate, tier_rate)
+                   describe, parse_items, rate, tier_rate, token_value)
 from market import TradeError
 
 log = logging.getLogger(__name__)
@@ -143,7 +143,7 @@ class Menu(ui.View):
         view.button("Về Common Chest", lambda click: self.cog.open(click, "bloxfruit"), 3)
         view.nav()
         title = f"{tier} · {len(all_names)} loại · {tier_rate(tier):.1%}"
-        embed = card(title, "\n".join(f"**{n}** · {rate(n):.5%}" for n in names),
+        embed = card(title, "\n".join(f"**{n}** · {token_value(CATALOG[n].score)} · {rate(n):.5%}" for n in names),
                      int(TIERS[tier][1:], 16))
         embed.set_footer(text="Xác suất mỗi trái khi mở Common Chest • Chọn tier để xem các trái khác")
         await present(i, embed, view, (art.table, (title, names), "catalog.png"))
@@ -172,8 +172,8 @@ class Menu(ui.View):
 
     async def offer_detail(self, i, offer):
         mine = offer.owner == self.owner
-        text = (f"Chủ tin đưa **{describe(offer.give)}** · {points(self.db.value(offer.give))}\n"
-                f"Chủ tin nhận **{describe(offer.want)}** · {points(self.db.value(offer.want))}")
+        text = (f"Chủ tin đưa **{describe(offer.give)}** · {token_value(self.db.value(offer.give))}\n"
+                f"Chủ tin nhận **{describe(offer.want)}** · {token_value(self.db.value(offer.want))}")
         text += f"\nChủ tin <@{offer.owner}> · Hết hạn <t:{offer.expires}:R>"
 
         def settle(request):
@@ -200,7 +200,7 @@ class UpgradeForm(ui.Modal):
         self.ingredients = ui.TextInput(default=", ".join(parts), max_length=350,
                                         style=discord.TextStyle.paragraph)
         self.add_item(ui.Label(text="8 fruit sẽ bị trừ",
-                               description="Gợi ý ưu tiên trái ít điểm. Sửa theo mẫu Rocket*5, Spin*3.",
+                               description="Ưu tiên trái có giá trị thấp. Sửa theo mẫu Rocket*5, Spin*3.",
                                component=self.ingredients))
 
     async def on_submit(self, i):
@@ -217,7 +217,7 @@ class UpgradeForm(ui.Modal):
 
         def apply(request):
             received = v.db.upgrade(v.gid, v.owner, items, request)
-            return f"Đã ghép thành công! Bạn nhận được {received} · {self.higher}."
+            return f"Đã ghép thành công! Bạn nhận được {received} · {self.higher} · {token_value(CATALOG[received].score)}."
 
         await v.confirm(i, "Xác nhận nâng cấp",
                         f"**Trừ khỏi kho**\n{describe(items)}\n\n"
@@ -246,8 +246,8 @@ class PostForm(ui.Modal):
             give = parse_items(self.give.value)
             want = parse_items(self.want.value)
             v.db.validate_trade(give, want)
-            text = (f"Đưa **{describe(give)}** · {points(v.db.value(give))}\n"
-                    f"Nhận **{describe(want)}** · {points(v.db.value(want))}")
+            text = (f"Đưa **{describe(give)}** · {token_value(v.db.value(give))}\n"
+                    f"Nhận **{describe(want)}** · {token_value(v.db.value(want))}")
             v.db.check_post(v.gid, v.owner, give)
         except TradeError as exc:
             await error(i, str(exc))
@@ -288,7 +288,7 @@ class FruitCog(commands.Cog):
             view.button("Mở tiếp miễn phí", lambda x: self.open(x, "random"), 1,
                         style=discord.ButtonStyle.success)
             view.nav()
-            embed = card(f"Bạn nhận được {name}!", f"**{fruit.tier}** · {points(fruit.score)}\n"
+            embed = card(f"Bạn nhận được {name}!", f"**{fruit.tier}** · Giá trị **{token_value(fruit.score)}**\n"
                          "Đã thêm 1 trái vào kho của bạn.", int(TIERS[fruit.tier][1:], 16))
             await present(i, embed, view, (art.showcase, (name,), "fruit.png"))
         finally:
@@ -337,7 +337,7 @@ class FruitCog(commands.Cog):
             top = cmd == "show"
             stock = self.db.top(gid, uid) if top else self.db.inventory(gid, uid)
             names, page, pages = page_slice([n for n in (stock if top else CATALOG) if n in stock], page)
-            title = "Top 5 fruit theo điểm" if top else f"Kho fruit · {len(stock)} loại"
+            title = "Top 5 fruit theo giá trị" if top else f"Kho fruit · {len(stock)} loại"
             header = f"<@{uid}>"
             embed = card(title, header)
             if names:
@@ -345,7 +345,7 @@ class FruitCog(commands.Cog):
                 for name in names:
                     qty, trade = stock[name]
                     f = CATALOG[name]
-                    rows.append(f"**{name}** · {f.tier} · {points(f.score)} · ×{qty} "
+                    rows.append(f"**{name}** · {f.tier} · {token_value(f.score)} · ×{qty} "
                                 f"· Chờ đổi {trade}")
                 if not i.app_permissions.attach_files:
                     embed.description += "\n" + "\n".join(rows)
@@ -353,7 +353,7 @@ class FruitCog(commands.Cog):
                     picture = (art.table, (title, names, stock), "fruit.png")
                     embed.add_field(name="Đang sở hữu", value=" · ".join(
                         f"{n} ×{stock[n][0]}" for n in names), inline=False)
-                embed.set_footer(text="Tổng gồm cả fruit chờ đổi • Điểm tính trên mỗi trái")
+                embed.set_footer(text="Tổng gồm cả fruit chờ đổi • Giá trị tính bằng token mỗi trái")
             else:
                 embed.description += "\nKho đang trống. Mở `/bloxfruit gacha` để nhận trái đầu tiên."
             view.pages(page, pages, lambda x, p: self.open(x, cmd, page=p))
@@ -361,7 +361,7 @@ class FruitCog(commands.Cog):
             offers = self.db.offers(gid, owner=uid if mine else None)
             entries, page, pages = page_slice(offers, page)
             title = NAMES[cmd] + (" · Tin của bạn" if mine else " · Toàn server")
-            embed = card(title, "Tổng điểm chênh tối đa 50% bên thấp hơn. Mỗi bên tối đa 5 loại.")
+            embed = card(title, "Tổng giá trị tính bằng token chênh tối đa 50% bên thấp hơn. Mỗi bên tối đa 5 loại.")
             if entries:
                 for n, offer in enumerate(entries, 1):
                     author = "Bạn" if offer.owner == uid else f"<@{offer.owner}>"
@@ -428,6 +428,6 @@ class FruitCog(commands.Cog):
     async def trade(self, i: discord.Interaction):
         await self.open(i, "trade", fresh=True)
 
-    @show.command(name="mytop", description="Chia sẻ 5 loại fruit có điểm cao nhất của bạn trong kênh này")
+    @show.command(name="mytop", description="Chia sẻ 5 loại fruit có giá trị token cao nhất của bạn trong kênh này")
     async def mytop(self, i: discord.Interaction):
         await self.open(i, "show", fresh=True)

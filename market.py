@@ -267,7 +267,7 @@ class Market:
         portfolio = self.read_account(order.guild, order.user)
         owned, cost = portfolio.holdings.get(order.symbol, (0, 0))
         if order.side == "buy" and order.total > portfolio.cash:
-            raise TradeError(f"Không đủ điểm. Với số dư hiện tại bạn mua được tối đa {portfolio.cash // order.price} cổ phiếu.")
+            raise TradeError(f"Không đủ token. Với số dư hiện tại bạn mua được tối đa {portfolio.cash // order.price} cổ phiếu.")
         if order.side == "sell" and order.quantity > owned:
             raise TradeError(f"Bạn đang có {owned} cổ phiếu {order.symbol}.")
         return portfolio, owned, cost
@@ -304,18 +304,18 @@ class Market:
 
     def preview_transfer(self, tx):
         if tx.sender == tx.recipient:
-            raise TradeError("Bạn không thể chuyển điểm cho chính mình.")
+            raise TradeError("Bạn không thể chuyển token cho chính mình.")
         if type(tx.amount) is not int or tx.amount <= 0:
-            raise TradeError("Số điểm phải là số nguyên dương.")
+            raise TradeError("Số token phải là số nguyên dương.")
         balances = dict(self.db.execute(
             "SELECT user,cash FROM market_accounts WHERE guild=? AND user IN (?,?)",
             (tx.guild, tx.sender, tx.recipient)))
         if tx.sender not in balances:
-            raise TradeError("Hãy mở /market menu trước khi chuyển điểm.")
+            raise TradeError("Hãy mở /market menu trước khi chuyển token.")
         if tx.recipient not in balances:
-            raise TradeError("Người nhận cần mở /market menu trong server này trước khi nhận điểm.")
+            raise TradeError("Người nhận cần mở /market menu trong server này trước khi nhận token.")
         if tx.amount > balances[tx.sender]:
-            raise TradeError("Không đủ $. Số tiền đang đầu tư vào cổ phiếu không thể chuyển.")
+            raise TradeError("Không đủ token. Bạn chỉ có thể chuyển token có sẵn trong ví.")
         if balances[tx.recipient] + tx.amount > 2**63 - 1:
             raise TradeError("Số dư người nhận sẽ vượt giới hạn lưu trữ.")
         return balances[tx.sender]

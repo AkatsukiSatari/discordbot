@@ -19,8 +19,8 @@ DAY = 86400
 TIER_WEIGHTS = {"Common": 550, "Uncommon": 250, "Epic": 120, "Legendary": 65, "Mythical": 15}
 
 
-def points(value):
-    return f"{value:,} điểm".replace(",", ".")
+def token_value(value):
+    return f"{value:,} token".replace(",", ".")
 
 
 @dataclass(frozen=True)

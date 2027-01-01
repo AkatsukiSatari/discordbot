@@ -62,7 +62,7 @@ def table(title, names, stock=None):
     im = Image.new("RGB", (1050, 122+len(names)*78), BG)
     d = ImageDraw.Draw(im)
     label(d, 24, 32, title, 28, TEXT, True)
-    columns = [(30,"FRUIT"), (355,"TIER"), (730,"ĐIỂM  /  TRÁI")]
+    columns = [(30,"FRUIT"), (355,"TIER"), (730,"TOKEN  /  TRÁI")]
     if stock is not None:
         columns += [(860,"TỔNG"), (1020,"CHỜ ĐỔI")]
     else:

@@ -322,6 +322,12 @@ class MenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.kwargs["attachments"][0].filename, "fruit.png")
         name, = self.cog.db.inventory(7, 8)
         self.assertIn(name, result.kwargs["embed"].title)
+        value = f"{CATALOG[name].score:,} token".replace(",", ".")
+        self.assertIn(value, result.kwargs["embed"].description)
+        i.app_permissions.attach_files = False
+        for cmd in ("storage", "show"):
+            await self.cog.open(i, cmd)
+            self.assertIn(value, i.edit_original_response.call_args.kwargs["embed"].description)
         self.assertFalse(self.cog.rolling)
 
     async def test_roll_reentry_and_disconnection(self):

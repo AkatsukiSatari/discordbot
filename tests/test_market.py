@@ -303,12 +303,15 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         data = i.response.send_message.call_args.kwargs
         self.assertTrue(data["ephemeral"])
         self.assertIn("<@9>", data["embed"].description)
+        self.assertIn("5.000 token", data["embed"].description)
+        self.assertEqual(data["embed"].fields[0].name, "Số dư token sau khi chuyển")
         preview = data["view"]
         self.assertEqual(self.engine.account(7, 8).cash, CAPITAL)
         self.assertTrue(await preview.interaction_check(i))
         await preview.confirm.callback(i)
         await preview.confirm.callback(i)
         i.guild.fetch_member.assert_awaited_once_with(9)
+        self.assertIn("95.000 token", i.edit_original_response.call_args.kwargs["content"])
         self.assertEqual(self.engine.account(7, 8).cash, CAPITAL-5000)
         self.assertEqual(self.engine.account(7, 9).cash, CAPITAL+5000)
         self.assertIsNone(i.edit_original_response.call_args.kwargs["view"])
@@ -316,7 +319,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             history = Dashboard(self.engine, 7, uid, "history").embed
             self.assertIn("5.000", history.fields[1].value)
             portfolio = Dashboard(self.engine, 7, uid, "portfolio").embed
-            self.assertIn("**+0 điểm**", portfolio.fields[1].value)
+            self.assertIn("**+0 token**", portfolio.fields[1].value)
 
     async def test_pay_cancel_and_permissions(self):
         i = await self.payment(50)
@@ -391,7 +394,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(COMPANIES[code].industry, row)
             self.assertIn(f"**{qty} cổ phiếu**", row)
             value = qty * quotes(100)[code].price
-            self.assertIn(f"{value:,} điểm".replace(",", "."), row)
+            self.assertIn(f"{value:,} token".replace(",", "."), row)
         self.assertIn("100.000", fields["Tổng tài sản"])
 
     async def test_profile_transfers_affect_rank_but_not_profit(self):
@@ -403,9 +406,9 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         embed = i.response.send_message.call_args.kwargs["embed"]
         self.assertIn("#3", embed.description)
         fields = {f.name: f.value for f in embed.fields}
-        self.assertEqual(fields["$"], "95.000")
-        self.assertIn("+0 điểm", fields["Lãi/lỗ đầu tư"])
-        self.assertEqual(fields["Điểm nhận trừ điểm chuyển"], "-5.000")
+        self.assertEqual(fields["token"], "95.000")
+        self.assertIn("+0 token", fields["Lãi/lỗ đầu tư"])
+        self.assertEqual(fields["Token nhận trừ token chuyển"], "-5.000")
 
     async def test_top_read_only_ties_and_own_rank(self):
         i = interaction()

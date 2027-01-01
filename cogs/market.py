@@ -41,7 +41,7 @@ def add_ranking(embed, engine, guild, user, q):
 
 
 def add_balances(embed, cash, equity):
-    embed.add_field(name="$", value=points(cash))
+    embed.add_field(name="token", value=points(cash))
     embed.add_field(name="Giá trị cổ phiếu", value=points(equity - cash))
     embed.add_field(name="Tổng tài sản", value=f"**{points(equity)}**")
 
@@ -63,11 +63,11 @@ def profile_embed(engine, guild, member, q):
     for code, company in COMPANIES.items():
         qty, _ = account.holdings.get(code, (0, 0))
         value = qty * prices[code].price
-        rows.append(f"**{code}** · {company.industry} — **{points(qty)} cổ phiếu** · {points(value)} điểm")
+        rows.append(f"**{code}** · {company.industry} — **{points(qty)} cổ phiếu** · {points(value)} token")
     embed.add_field(name="Số lượng và giá trị theo công ty", value="\n".join(rows), inline=False)
-    embed.add_field(name="Lãi/lỗ đầu tư", value=f"**{amount(profit)} điểm**")
-    embed.add_field(name="Điểm nhận trừ điểm chuyển", value=amount(net))
-    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển tiền")
+    embed.add_field(name="Lãi/lỗ đầu tư", value=f"**{amount(profit)} token**")
+    embed.add_field(name="Token nhận trừ token chuyển", value=amount(net))
+    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển token")
     return embed
 
 
@@ -92,7 +92,7 @@ def render(account, engine, guild, user, q, symbol, page, notice=""):
                               f"Tín dụng **{news.credit:+d}**  ·  Nhu cầu số **{news.digital:+d}**", inline=False)
         embed.add_field(name="Cách tính giá trong game",
                         value=f"Lợi nhuận mỗi cổ phiếu {quote.eps100/100:.2f} × hệ số {company.multiple} "
-                              f"≈ **{quote.price} điểm**. Lợi nhuận thay đổi theo kinh tế và năng suất ngành.",
+                              f"≈ **{quote.price} token**. Lợi nhuận thay đổi theo kinh tế và năng suất ngành.",
                         inline=False)
     elif page == "portfolio":
         rows = []
@@ -106,7 +106,7 @@ def render(account, engine, guild, user, q, symbol, page, notice=""):
         net = engine.net_transfers(guild, user)
         embed.add_field(name="Biến động tài sản",
                         value=f"Vốn ban đầu {points(CAPITAL)} · Nhận trừ chuyển {amount(net)}\n"
-                              f"Lãi/lỗ đầu tư **{amount(equity - CAPITAL - net)} điểm**", inline=False)
+                              f"Lãi/lỗ đầu tư **{amount(equity - CAPITAL - net)} token**", inline=False)
     elif page == "history":
         rows = [f"<t:{ts}:f> · {ACTIONS[side]} **{points(qty)} {code}** × {price} = {points(qty*price)}"
                 for side, code, qty, price, ts in engine.history(guild, user)]
@@ -117,11 +117,11 @@ def render(account, engine, guild, user, q, symbol, page, notice=""):
             for sender, recipient, value, ts in engine.transfers(guild, user)
         ]
         embed.add_field(name="10 lần chuyển hoặc nhận gần nhất",
-                        value="\n".join(transfers) or "Chưa chuyển hoặc nhận điểm.", inline=False)
+                        value="\n".join(transfers) or "Chưa chuyển hoặc nhận token.", inline=False)
     elif page == "ranking":
         add_ranking(embed, engine, guild, user, q)
     add_balances(embed, account.cash, equity)
-    embed.add_field(name=f"{symbol}  ·  {prices[symbol].price} điểm/cổ phiếu  ·  {change(q, symbol):+.2f}%",
+    embed.add_field(name=f"{symbol}  ·  {prices[symbol].price} token/cổ phiếu  ·  {change(q, symbol):+.2f}%",
                     value=f"Đang giữ **{points(owned)}**  ·  Báo cáo mới <t:{next_report(q)}:R>", inline=False)
     if page == "board":
         embed.set_footer(text="Chọn công ty để xem nến chi tiết • Mỗi mã có thang giá riêng")
@@ -164,8 +164,8 @@ class Panel(discord.ui.View):
 def help_embed(group):
     embed = discord.Embed(
         title="Wingsbeat Market • Hướng dẫn",
-        description=f"Bạn bắt đầu với **{points(CAPITAL)} điểm mô phỏng**. "
-                    "Tổng tài sản bằng điểm còn lại cộng giá trị cổ phiếu đang giữ.",
+        description=f"Bạn bắt đầu với **{points(CAPITAL)} token mô phỏng**. "
+                    "Tổng tài sản bằng token còn lại cộng giá trị cổ phiếu đang giữ.",
         colour=0x5865F2,
     )
     embed.add_field(name="Lệnh trong game", inline=False, value="\n".join(
@@ -175,14 +175,14 @@ def help_embed(group):
         "**Bảng giá** — Tin kinh tế và biểu đồ nến Nhật 12 quý.\n"
         "**Báo cáo** — Chọn công ty để xem lợi nhuận và cách tính giá.\n"
         "**Danh mục** — Số cổ phiếu, giá vốn và lãi lỗ.\n"
-        "**Giao dịch** — 10 lần mua bán và 10 lần chuyển hoặc nhận điểm gần nhất.\n"
+        "**Giao dịch** — 10 lần mua bán và 10 lần chuyển hoặc nhận token gần nhất.\n"
         "**Xếp hạng** — Top 10 của server và vị trí của bạn.\n"
         "**Cập nhật** — Lấy giá mới. **Đóng** — Thoát mà vẫn giữ danh mục."
     ))
-    embed.add_field(name="Chuyển điểm", inline=False, value=(
+    embed.add_field(name="Chuyển token", inline=False, value=(
         "Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. "
-        "Gõ `/market pay`, chọn người nhận và nhập số tiền muốn chuyển. "
-        "Nếu bỏ trống số điểm, bot sẽ mở ô nhập. Kiểm tra người nhận và số dư rồi nhấn "
+        "Gõ `/market pay`, chọn người nhận và nhập số token muốn chuyển. "
+        "Nếu bỏ trống số token, bot sẽ mở ô nhập. Kiểm tra người nhận và số dư rồi nhấn "
         "**Xác nhận** trong 2 phút. Điểm chuyển và nhận không tính vào lãi/lỗ đầu tư."
     ))
     embed.add_field(name="Cách đọc nến Nhật", inline=False, value=(
@@ -194,7 +194,7 @@ def help_embed(group):
     ))
     embed.add_field(name="Mua và bán", inline=False, value=(
         "Chọn công ty → **Mua** hoặc **Bán** → nhập số cổ phiếu nguyên dương. "
-        "Kiểm tra tổng điểm rồi nhấn **Xác nhận** hoặc **Hủy**. "
+        "Kiểm tra tổng token rồi nhấn **Xác nhận** hoặc **Hủy**. "
         "Chỉ được mua trong số dư và bán số cổ phiếu đang giữ.\n"
         "Xác nhận trước khi sang phút mới. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh."
     ))
@@ -238,7 +238,7 @@ class Dashboard(Panel):
         self.embed = render(portfolio, engine, guild, owner, self.q, symbol, page, notice)
         self.company.options = [
             discord.SelectOption(label=code, value=code,
-                                 description=f"{firm.industry} · {quotes(self.q)[code].price} điểm/cổ phiếu",
+                                 description=f"{firm.industry} · {quotes(self.q)[code].price} token/cổ phiếu",
                                  default=symbol == code)
             for code, firm in COMPANIES.items()
         ]
@@ -252,7 +252,7 @@ class Dashboard(Panel):
 
     def chart_text(self):
         if self.page == "board":
-            return "\n".join(f"{code}   {quote.price} điểm   {change(self.q, code):+.2f}%"
+            return "\n".join(f"{code}   {quote.price} token   {change(self.q, code):+.2f}%"
                              for code, quote in quotes(self.q).items())
         bar = candles(self.q, self.symbol)[self.focus]
         return (f"{self.symbol} · {label(bar.period)}\nMở {bar.open} · Cao {bar.high} · "
@@ -338,7 +338,7 @@ class TradeForm(discord.ui.Modal):
         self.panel, self.side = panel, side
         self.quantity = discord.ui.TextInput(placeholder="Ví dụ 10", min_length=1, max_length=6)
         self.add_item(discord.ui.Label(text="Số cổ phiếu",
-                      description=f"Đơn giá {quotes(panel.q)[panel.symbol].price} điểm. Bạn sẽ xem lại trước khi xác nhận.",
+                      description=f"Đơn giá {quotes(panel.q)[panel.symbol].price} token. Bạn sẽ xem lại trước khi xác nhận.",
                       component=self.quantity))
 
     async def on_submit(self, i):
@@ -360,9 +360,9 @@ class TradeForm(discord.ui.Modal):
             return
         direction = 1 if order.side == "buy" else -1
         embed = discord.Embed(title=f"Kiểm tra lệnh • {ACTIONS[self.side]} {p.symbol}",
-                              description=f"{points(order.quantity)} cổ phiếu × {order.price} điểm"
-                                          f" = **{points(order.total)} điểm**", colour=0x5865F2)
-        embed.add_field(name="$", value=f"{points(portfolio.cash)} → "
+                              description=f"{points(order.quantity)} cổ phiếu × {order.price} token"
+                                          f" = **{points(order.total)} token**", colour=0x5865F2)
+        embed.add_field(name="token", value=f"{points(portfolio.cash)} → "
                         f"{points(portfolio.cash - direction * order.total)}")
         embed.add_field(name="Số cổ phiếu", value=f"{owned} → {owned + direction * order.quantity}")
         embed.add_field(name="Xác nhận trước khi đổi giá", value=f"<t:{next_report(p.q)}:R>")
@@ -382,7 +382,7 @@ class Confirmation(Panel):
         o = self.order
         try:
             self.engine.execute(o, expected=self.preview)
-            notice = f"Đã {ACTIONS[o.side].lower()} {points(o.quantity)} {o.symbol} với tổng giá trị {points(o.total)} điểm."
+            notice = f"Đã {ACTIONS[o.side].lower()} {points(o.quantity)} {o.symbol} với tổng giá trị {points(o.total)} token."
         except TradeError as exc:
             notice = str(exc)
         await self.replace(i, "portfolio", o.symbol, notice)
@@ -399,21 +399,21 @@ async def review_payment(i, engine, recipient, value):
     except TradeError as exc:
         await i.response.send_message(str(exc), ephemeral=True)
         return
-    embed = discord.Embed(title="Xác nhận chuyển điểm", colour=0x5865F2,
-                          description=f"Chuyển **{points(value)} điểm** cho <@{recipient}>")
-    embed.add_field(name="$ sau khi chuyển", value=f"{points(cash)} → **{points(cash-value)}**")
-    embed.set_footer(text="Chưa chuyển điểm • Xác nhận trong 2 phút")
+    embed = discord.Embed(title="Xác nhận chuyển token", colour=0x5865F2,
+                          description=f"Chuyển **{points(value)} token** cho <@{recipient}>")
+    embed.add_field(name="Số dư token sau khi chuyển", value=f"{points(cash)} → **{points(cash-value)}**")
+    embed.set_footer(text="Chưa chuyển token • Xác nhận trong 2 phút")
     await i.response.send_message(embed=embed, view=PaymentConfirmation(engine, tx, cash),
                                   ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 
 class PaymentForm(discord.ui.Modal):
     def __init__(self, engine, guild, owner, recipient):
-        super().__init__(title="Chuyển điểm Market", timeout=180)
+        super().__init__(title="Chuyển token Market", timeout=180)
         self.engine, self.guild, self.owner = engine, guild, owner
         self.recipient = recipient.id
         self.value_input = discord.ui.TextInput(placeholder="Ví dụ 5000", max_length=19)
-        self.add_item(discord.ui.Label(text="Số điểm muốn chuyển", component=self.value_input,
+        self.add_item(discord.ui.Label(text="Số token muốn chuyển", component=self.value_input,
                                        description=f"Người nhận: {recipient.display_name}"[:100]))
 
     async def on_submit(self, i):
@@ -443,14 +443,14 @@ class PaymentConfirmation(Panel):
             if not allowed(i, "market"):
                 raise TradeError("Bạn không còn quyền dùng /market.")
             remaining = self.engine.transfer(tx, expected=self.cash)
-            message = (f"Đã chuyển **{points(tx.amount)} điểm** cho <@{tx.recipient}>. "
-                       f"Bạn còn **${points(remaining)}**.")
+            message = (f"Đã chuyển **{points(tx.amount)} token** cho <@{tx.recipient}>. "
+                       f"Bạn còn **{points(remaining)} token**.")
         except discord.NotFound:
-            message = "Người nhận đã rời server. Chưa chuyển điểm."
+            message = "Người nhận đã rời server. Chưa chuyển token."
         except discord.HTTPException:
-            message = "Chưa kiểm tra được thành viên. Chưa chuyển điểm, hãy thử lại sau."
+            message = "Chưa kiểm tra được thành viên. Chưa chuyển token, hãy thử lại sau."
         except sqlite3.Error:
-            log.exception("Lỗi lưu giao dịch chuyển điểm %s", tx.request)
+            log.exception("Lỗi lưu giao dịch chuyển token %s", tx.request)
             message = "Lỗi lưu dữ liệu. Hãy kiểm tra mục Giao dịch trong /market menu trước khi thử lại."
         except TradeError as exc:
             message = str(exc)
@@ -462,7 +462,7 @@ class PaymentConfirmation(Panel):
         if self.is_finished():
             return
         self.stop()
-        await i.response.edit_message(content="Đã hủy chuyển điểm.", embed=None, view=None)
+        await i.response.edit_message(content="Đã hủy chuyển token.", embed=None, view=None)
 
 
 class MarketCog(commands.Cog):
@@ -488,8 +488,8 @@ class MarketCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True,
                                                 allowed_mentions=discord.AllowedMentions.none())
 
-    @market.command(name="pay", description="Chuyển $ cho người chơi cùng server")
-    @app_commands.describe(nguoi_nhan="Thành viên nhận điểm", so_tien="Số điểm muốn chuyển, bỏ trống để mở ô nhập")
+    @market.command(name="pay", description="Chuyển token cho người chơi cùng server")
+    @app_commands.describe(nguoi_nhan="Thành viên nhận token", so_tien="Số token muốn chuyển, bỏ trống để mở ô nhập")
     async def pay(self, interaction: discord.Interaction, nguoi_nhan: discord.Member,
                   so_tien: app_commands.Range[int, 1] | None = None):
         if nguoi_nhan.bot or nguoi_nhan.guild.id != interaction.guild_id or nguoi_nhan.id == interaction.user.id:
@@ -506,7 +506,7 @@ class MarketCog(commands.Cog):
     async def top(self, interaction: discord.Interaction):
         q = quarter()
         embed = discord.Embed(title=f"Wingsbeat  /  Xếp hạng  ·  {label(q)}", colour=0x5865F2,
-                              description="Tổng tài sản = $ + giá trị cổ phiếu hiện tại.")
+                              description="Tổng tài sản = token trong ví + giá trị cổ phiếu hiện tại.")
         add_ranking(embed, self.engine, interaction.guild_id, interaction.user.id, q)
         await interaction.response.send_message(embed=embed, ephemeral=True,
                                                 allowed_mentions=discord.AllowedMentions.none())

@@ -4,24 +4,24 @@ Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, ch
 
 ## Bộ sưu tập fruit
 
-Common Chest miễn phí. Kho riêng theo người chơi và server. Điểm của trái chỉ dùng để so sánh khi trao đổi và xếp hạng bộ sưu tập. Bot đã gỡ chợ fruit. Người chơi không cần tạo ví Market.
+Common Chest miễn phí. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Nhận trái không làm thay đổi số dư ví Market. Bot đã gỡ chợ fruit. Người chơi không cần tạo ví Market.
 
 | Lệnh | Cách dùng |
 | --- | --- |
 | `/bloxfruit gacha` | Mở Common Chest, xem tỷ lệ tier và tỷ lệ từng trái trong 44 loại. |
 | `/random common` | Nhận một trái miễn phí. Bot lưu vào kho trước khi hiển thị GIF 5 giây và kết quả. |
-| `/storage fruit` | Xem số lượng, tier, điểm mỗi trái và số đang chờ đổi. |
+| `/storage fruit` | Xem số lượng, tier, giá trị token mỗi trái và số đang chờ đổi. |
 | `/upgrade fruit` hoặc `/upgarde fruit` | Chọn 8 trái cùng tier, xem tỷ lệ ở bậc kế tiếp rồi xác nhận để nhận một trái ngẫu nhiên ở bậc đó. |
-| `/trade` | Đề nghị đổi trái trong cùng server. Mỗi bên tối đa 5 loại, ví dụ `Rocket*3` đổi `Spin*2`. Tổng điểm bên cao hơn tối đa bằng 150% bên thấp hơn. |
-| `/show mytop` | Chia sẻ 5 loại có điểm cao nhất trong kênh hiện tại. Nút **Top 5** trong menu cho xem riêng. |
+| `/trade` | Đề nghị đổi trái trong cùng server. Mỗi bên tối đa 5 loại, ví dụ `Rocket*3` đổi `Spin*2`. Tổng giá trị bên cao hơn tối đa bằng 150% bên thấp hơn. |
+| `/show mytop` | Chia sẻ 5 loại có giá trị cao nhất trong kênh hiện tại. Nút **Top 5** trong menu cho xem riêng. |
 
 **Tỷ lệ Common Chest** theo bảng phân loại là Common 55%, Uncommon 25%, Epic 12%, Legendary 6,5% và Mythical 1,5%. Sau khi chọn tier, bot chọn một trái theo trọng số `weight` chia cho tổng trọng số trong tier đó. Ví dụ Magnet và Spirit đều có trọng số 1 trong Mythical. Eagle dùng trọng số 10 của Falcon. Tỷ lệ từng trái trên bảng Common Chest đã nhân với tỷ lệ tier.
 
-**Nâng cấp** theo thứ tự Common → Uncommon → Epic → Legendary → Mythical. Bot chỉ chọn trong tier kế tiếp và dùng cùng trọng số từng trái. Mythical là bậc cuối. Menu gợi ý 8 trái khả dụng ít điểm nhất. Bạn có thể sửa nguyên liệu, ví dụ `Rocket*5, Spin*3`. Sau khi xác nhận, bạn không thể hoàn tác. Cả hai cách viết lệnh dùng chung quyền `/upgrade`.
+**Nâng cấp** theo thứ tự Common → Uncommon → Epic → Legendary → Mythical. Bot chỉ chọn trong tier kế tiếp và dùng cùng trọng số từng trái. Mythical là bậc cuối. Menu gợi ý 8 trái khả dụng có giá trị thấp nhất. Bạn có thể sửa nguyên liệu, ví dụ `Rocket*5, Spin*3`. Sau khi xác nhận, bạn không thể hoàn tác. Cả hai cách viết lệnh dùng chung quyền `/upgrade`.
 
 **Trao đổi** giữ riêng các trái trong đề nghị cho đến khi có người nhận, chủ tin gỡ hoặc hết 24 giờ. Bot kiểm tra lại kho khi xác nhận. Mỗi tin chỉ có một người nhận. Khi cập nhật từ bản cũ, bot tự đóng tin bán và giải phóng các trái đó, giữ nguyên đề nghị trao đổi.
 
-Sao lưu `wingsbeat.sqlite3` khi chuyển máy để giữ kho, đề nghị và lịch sử. Giữ nguyên tên trong `fruit_catalog.json` vì tên là định danh trong kho. `score` là điểm nguyên dương, `weight` là trọng số dương có tối đa hai chữ số thập phân.
+Sao lưu `wingsbeat.sqlite3` khi chuyển máy để giữ kho, đề nghị và lịch sử. Giữ nguyên tên trong `fruit_catalog.json` vì tên là định danh trong kho. `score` là giá trị token nguyên dương, `weight` là trọng số dương có tối đa hai chữ số thập phân.
 
 Ảnh nằm trên máy chạy bot trong thư mục `fruit_assets/` và được loại khỏi Git. Thêm ảnh WebP theo tên trong danh mục, ví dụ `Rocket.webp`, `Dragon East.webp`, cùng `Common Chest.webp`. Khởi động lại bot sau khi thay ảnh hoặc trọng số. Cấp **Attach Files** và **Embed Links** để thấy các bảng có màu. Khi thiếu ảnh, bot dùng chữ cái đầu làm biểu tượng.
 
@@ -29,16 +29,16 @@ Sao lưu `wingsbeat.sqlite3` khi chuyển máy để giữ kho, đề nghị và
 
 Gõ `/market help` để xem danh sách lệnh và hướng dẫn chơi riêng tư. Nhấn **Mở game** trong hướng dẫn hoặc gõ `/market menu` để mở bảng cá nhân. Khi đang chơi, bấm **Trợ giúp** để xem lại hướng dẫn mà không đóng bảng.
 
-Mỗi người bắt đầu với **100.000 điểm mô phỏng** trên từng server. Mục tiêu là theo dõi hoạt động doanh nghiệp và tăng tổng tài sản qua nhiều quý. Điểm chỉ dùng trong game, không nạp, rút hay quy đổi.
+Mỗi người bắt đầu với **100.000 token mô phỏng** trên từng server. Mục tiêu là theo dõi hoạt động doanh nghiệp và tăng tổng tài sản qua nhiều quý. Token chỉ dùng trong game, không nạp, rút hay quy đổi.
 
-- `/market pay nguoi_nhan:@Minh so_tien:5000` chuyển $5.000 sau khi bạn xác nhận. Nếu chỉ chọn người nhận, bot sẽ mở ô nhập số tiền. Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. Nút xác nhận có hiệu lực 2 phút. Nếu số dư thay đổi, hãy tạo lệnh mới.
+- `/market pay nguoi_nhan:@Minh so_tien:5000` chuyển 5.000 token sau khi bạn xác nhận. Nếu chỉ chọn người nhận, bot sẽ mở ô nhập số token. Cả hai cần mở `/market menu` ít nhất một lần trong cùng server. Nút xác nhận có hiệu lực 2 phút. Nếu số dư thay đổi, hãy tạo lệnh mới.
 - `/market profile` chỉ hiển thị cho bạn. Sau khi tham gia bằng `/market menu`, bạn có thể xem thứ hạng, số dư, tổng tài sản, lãi lỗ đầu tư và số lượng cùng giá trị cổ phiếu của từng công ty trong server. Mã chưa sở hữu vẫn hiện 0 cổ phiếu.
 - `/market top` mở riêng bảng xếp hạng tổng tài sản trong server. Bạn thấy 10 người đứng đầu và vị trí của mình. Những người có tài sản bằng nhau cùng hạng. Xem bảng không tạo tài khoản.
 
 1. **Bảng giá** hiển thị tin kinh tế, giá từng mã, thay đổi từ quý trước và biểu đồ nến Nhật 12 quý từ trái sang phải. Mỗi mã có thang giá riêng.
 2. Chọn công ty để xem **Báo cáo**. Bốn mã hư cấu gồm KITSUNE (điện toán), DRAGON (điện gió), VENOM (thực phẩm) và CONTROL (vận tải). Chọn một quý bên dưới biểu đồ để xem bốn mức giá của quý đó.
 3. Nhấn **Mua** hoặc **Bán**, nhập số cổ phiếu nguyên rồi xem lại giá, số dư và số cổ phiếu trước và sau giao dịch. Chỉ nút **Xác nhận** mới thực hiện giao dịch. Hãy xác nhận trước khi sang phút mới. Nếu đổi quý hoặc danh mục thay đổi, hãy đặt lại lệnh.
-4. **Danh mục** hiển thị số cổ phiếu, giá vốn trung bình và lãi lỗ đầu tư đã loại trừ điểm chuyển và nhận. **Giao dịch** hiển thị 10 lần mua bán và 10 lần chuyển hoặc nhận điểm mới nhất. **Xếp hạng** tính tổng tài sản bằng điểm còn lại cộng giá trị cổ phiếu. Thành viên khác xem được tên và tổng tài sản trên bảng xếp hạng.
+4. **Danh mục** hiển thị số cổ phiếu, giá vốn trung bình và lãi lỗ đầu tư đã loại trừ token chuyển và nhận. **Giao dịch** hiển thị 10 lần mua bán và 10 lần chuyển hoặc nhận token mới nhất. **Xếp hạng** tính tổng tài sản bằng token còn lại cộng giá trị cổ phiếu. Thành viên khác xem được tên và tổng tài sản trên bảng xếp hạng.
 5. Nhấn **Cập nhật** để xem giá mới. Sau 10 phút không thao tác, gõ lại `/market menu`. Đóng menu hoặc khởi động lại bot không xóa danh mục.
 
 ### Đọc biểu đồ nến
@@ -55,7 +55,7 @@ Bot vẽ PNG bằng Pillow trên máy và cần quyền **Attach Files** trong k
 
 Mỗi quý kéo dài 1 phút, bắt đầu vào giây 00 theo giờ Việt Nam. Bốn phút thực tương ứng một năm trong game. Bot tính giá theo đồng hồ khi bạn mở hoặc cập nhật bảng, kể cả khi máy từng tắt. Không cần online liên tục để giữ cổ phiếu.
 
-Mô hình dùng chu kỳ 16 bản tin hư cấu cùng chu kỳ năng suất riêng của từng ngành. Sức mua, năng lượng, tín dụng và nhu cầu công nghệ tác động tới lợi nhuận mỗi cổ phiếu. Giá bằng lợi nhuận mỗi cổ phiếu nhân hệ số ngành và làm tròn đến điểm nguyên. Giá không phụ thuộc vào lựa chọn của người chơi. Đây là mô phỏng giáo dục đơn giản, không dùng dữ liệu giao dịch thật.
+Mô hình dùng chu kỳ 16 bản tin hư cấu cùng chu kỳ năng suất riêng của từng ngành. Sức mua, năng lượng, tín dụng và nhu cầu công nghệ tác động tới lợi nhuận mỗi cổ phiếu. Giá bằng lợi nhuận mỗi cổ phiếu nhân hệ số ngành và làm tròn đến số token nguyên gần nhất. Giá không phụ thuộc vào lựa chọn của người chơi. Đây là mô phỏng giáo dục đơn giản, không dùng dữ liệu giao dịch thật.
 
 Chỉ số chung là trung bình phần trăm biến động của bốn mã trong quý. UP là tăng, DOWN là giảm, CRISIS là giảm từ 10% trở lên. Giá không đổi được ghi là đi ngang. Không có giao dịch tự động khi chuyển quý. Bạn chỉ được bán cổ phiếu đang giữ và mua trong phạm vi số dư.
 
