@@ -278,18 +278,24 @@ class FruitCog(commands.Cog):
             try:
                 name = self.db.roll(*key, i.id)
             except TradeError as exc:
-                await error(i, str(exc))
+                if fresh:
+                    await i.edit_original_response(content=str(exc))
+                else:
+                    await error(i, str(exc))
                 return
             fruit = CATALOG[name]
             await present(i, card("Common Chest", "Đang mở… Kết quả sẽ hiện sau 5 giây."),
                           picture=(art.animation, (), "common.gif"))
             await asyncio.sleep(5)
             view = Menu(self, i, "random")
-            view.button("Mở tiếp miễn phí", lambda x: self.open(x, "random"), 1,
+            status = self.db.roll_status(*key)
+            view.button("Mở tiếp miễn phí" if status.remaining else "Đã hết lượt",
+                        lambda x: self.open(x, "random"), 1, disabled=not status.remaining,
                         style=discord.ButtonStyle.success)
             view.nav()
             embed = card(f"Bạn nhận được {name}!", f"**{fruit.tier}** · Giá trị **{token_value(fruit.score)}**\n"
                          "Đã thêm 1 trái vào kho của bạn.", int(TIERS[fruit.tier][1:], 16))
+            embed.description += "\n\n" + status.message()
             await present(i, embed, view, (art.showcase, (name,), "fruit.png"))
         finally:
             self.rolling.discard(key)
@@ -305,11 +311,14 @@ class FruitCog(commands.Cog):
         view = Menu(self, i, cmd)
         picture = None
         if cmd == "bloxfruit":
+            status = self.db.roll_status(gid, uid)
             embed = card("Common Chest", f"**{len(CATALOG)} fruit** · **{len(TIERS)} tier**\n"
                          "Mỗi lần mở miễn phí nhận 1 trái ngẫu nhiên vào kho.\n\n" +
                          "  ·  ".join(f"{t} **{tier_rate(t):.1%}**" for t in TIERS))
+            embed.description += "\n\n" + status.message()
             picture = (art.banner, (), "common-chest.png")
-            view.button("Mở miễn phí", lambda x: self.open(x, "random"), 1,
+            view.button("Mở miễn phí" if status.remaining else "Đã hết lượt",
+                        lambda x: self.open(x, "random"), 1, disabled=not status.remaining,
                         style=discord.ButtonStyle.success)
             view.button("Tỷ lệ từng trái", view.catalog, 1, style=discord.ButtonStyle.primary)
             view.button("Tỷ lệ tier", self.distribution, 1)
@@ -407,7 +416,7 @@ class FruitCog(commands.Cog):
     async def home(self, i: discord.Interaction):
         await self.open(i, "bloxfruit", fresh=True)
 
-    @random_group.command(name="common", description="Mở Common Chest miễn phí và nhận 1 trái ngẫu nhiên vào kho")
+    @random_group.command(name="common", description="Mở Common Chest miễn phí, nhận lại 3 lượt sau 24 giờ từ lượt thứ 3")
     async def common(self, i: discord.Interaction):
         await self.open(i, "random", fresh=True)
 

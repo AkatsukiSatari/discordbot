@@ -4,7 +4,7 @@ Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, ch
 
 ## Bộ sưu tập fruit
 
-Common Chest miễn phí. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Nhận trái không làm thay đổi số dư ví Market. Bot đã gỡ chợ fruit. Người chơi không cần tạo ví Market.
+Mỗi người có **3 lượt mở Common Chest miễn phí** trong từng server. Lượt thứ 3 bắt đầu thời gian chờ 24 giờ. Hết thời gian chờ, cả 3 lượt được cấp lại cùng lúc. Lệnh và nút mở dùng chung lượt. Bot lưu lịch sử qua các lần khởi động lại. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Nhận trái không làm thay đổi số dư ví Market. Bot đã gỡ chợ fruit. Người chơi không cần tạo ví Market.
 
 | Lệnh | Cách dùng |
 | --- | --- |

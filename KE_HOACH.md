@@ -3,7 +3,7 @@
 ## Bộ sưu tập fruit
 
 1. Gỡ chợ fruit, đóng tin bán cũ và giữ đề nghị đổi trái. Tách bộ sưu tập khỏi ví Market.
-2. Mở Common Chest miễn phí theo tỷ lệ tier trong Excel và trọng số của từng trái trong TXT. Lưu kết quả trước khi hiển thị GIF 5 giây.
+2. Mở Common Chest miễn phí theo tỷ lệ tier trong Excel và trọng số của từng trái trong TXT. Lưu kết quả trước khi hiển thị GIF 5 giây. Sau lượt mở thứ 3, đợi đủ 24 giờ để nhận lại cả 3 lượt.
 3. Ghép 8 trái cùng tier thành 1 trái ngẫu nhiên ở tier kế tiếp. Hiển thị tỷ lệ trước khi ghép, loại các trái đang chờ đổi.
 4. Kiểm tra đủ 44 loại, từng ranh giới trọng số, khởi động lại, thao tác trùng, hết hạn, đổi quyền và tự hoàn tác nếu ghi kho thất bại.
 

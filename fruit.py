@@ -15,6 +15,7 @@ TIERS = {"Common": "#878787", "Uncommon": "#2ea8ca", "Epic": "#692acc",
 NEXT_TIER = dict(zip(TIERS, tuple(TIERS)[1:]))
 UPGRADE_COUNT = 8
 DAY = 86400
+ROLL_LIMIT = 3
 # Excel percentages in tenths of a percent. Rare is displayed as Epic.
 TIER_WEIGHTS = {"Common": 550, "Uncommon": 250, "Epic": 120, "Legendary": 65, "Mythical": 15}
 
@@ -99,6 +100,19 @@ class Offer:
     expires: int
 
 
+@dataclass(frozen=True)
+class RollStatus:
+    remaining: int
+    reset_at: int | None = None
+
+    def message(self):
+        if self.reset_at is not None:
+            return (f"Bạn đã dùng hết {ROLL_LIMIT} lượt. Có lại đủ {ROLL_LIMIT} lượt "
+                    f"<t:{self.reset_at}:R> (<t:{self.reset_at}:f>).")
+        return (f"Còn **{self.remaining}/{ROLL_LIMIT}** lượt miễn phí. "
+                f"Sau lượt thứ {ROLL_LIMIT}, chờ 24 giờ để nhận lại đủ lượt.")
+
+
 class Collection:
     def __init__(self, db):
         self.db = db
@@ -119,6 +133,8 @@ class Collection:
                 request INTEGER PRIMARY KEY, guild INTEGER, user INTEGER,
                 action TEXT, details TEXT, created INTEGER
             );
+            CREATE INDEX IF NOT EXISTS fruit_roll_history
+                ON fruit_actions(guild,user,created) WHERE action='roll';
             -- Legacy sales reserved stock without debiting it. Closing them releases it once.
             UPDATE fruit_offers SET status='cancelled' WHERE status='open' AND price>0;
         """)
@@ -187,12 +203,28 @@ class Collection:
                 groups[tier][name] = free
         return groups
 
+    def roll_status(self, guild, user, *, now=None):
+        # Each complete group of three starts one cooldown at its last successful roll.
+        now = int(time.time()) if now is None else now
+        count, last = self.db.execute(
+            "SELECT COUNT(*), MAX(created) FROM fruit_actions "
+            "WHERE guild=? AND user=? AND action='roll'", (guild, user)
+        ).fetchone()
+        used = count % ROLL_LIMIT
+        if count and used == 0 and now < last + DAY:
+            return RollStatus(0, last + DAY)
+        return RollStatus(ROLL_LIMIT - used)
+
     def roll(self, guild, user, request):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            status = self.roll_status(guild, user, now=now)
+            if not status.remaining:
+                raise TradeError(status.message())
             tier = weighted_choice(TIER_WEIGHTS)
             name = weighted_choice(POOLS[tier])
-            self._record(request, guild, user, "roll", {"received": name}, int(time.time()))
+            self._record(request, guild, user, "roll", {"received": name}, now)
             self._credit(guild, user, {name: 1})
             return name
 

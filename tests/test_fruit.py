@@ -60,7 +60,9 @@ class CollectionTests(unittest.TestCase):
             start = 0
             for name, weight in pool.items():
                 request += 1
-                with patch("fruit.secrets.randbelow", side_effect=[tier_start, start]):
+                now = 1_800_000_000 + ((request - 1) // 3) * DAY
+                with patch("fruit.time.time", return_value=now), patch(
+                        "fruit.secrets.randbelow", side_effect=[tier_start, start]):
                     self.assertEqual(self.db.roll(1, 11, request), name)
                 start += weight
             tier_start += TIER_WEIGHTS[tier]
@@ -71,6 +73,49 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.db.inventory(1, 11), {n:[1, 0] for n in CATALOG})
         self.assertFalse(self.db.inventory(2, 11))
         self.assertFalse(self.db.inventory(1, 12))
+
+    def test_cooldown_starts_on_third_roll_and_repeats(self):
+        first = 1_800_000_000
+        third = first + 7200
+        for request, ts in enumerate((first, first+3600, third), 1):
+            with patch("fruit.time.time", return_value=ts):
+                self.db.roll(1, 11, request)
+                self.assertEqual(self.db.roll_status(1, 11).remaining, 3-request)
+        self.store.close()
+        self.setup_db()
+        with patch("fruit.time.time", return_value=third + DAY - 1):
+            self.assertEqual(self.db.roll_status(1, 11).reset_at, third + DAY)
+            self.assertEqual(self.db.roll_status(2, 11).remaining, 3)
+            self.assertEqual(self.db.roll_status(1, 12).remaining, 3)
+            with self.assertRaisesRegex(TradeError, str(third + DAY)):
+                self.db.roll(1, 11, 4)
+            self.assertEqual(sum(x[0] for x in self.db.inventory(1, 11).values()), 3)
+        with patch("fruit.time.time", return_value=third + DAY):
+            self.assertEqual(self.db.roll_status(1, 11).remaining, 3)
+            for request in (4, 5, 6):
+                self.db.roll(1, 11, request)
+            self.assertEqual(self.db.roll_status(1, 11).reset_at, third + 2 * DAY)
+            with self.assertRaises(TradeError):
+                self.db.roll(1, 11, 7)
+
+    def test_last_roll_shared_across_connections_and_failed_rolls_do_not_count(self):
+        self.db.roll(1, 11, 1)
+        with self.assertRaises(TradeError):
+            self.db.roll(1, 11, 1)
+        self.seed(11, {"Rocket":8})
+        self.db.upgrade(1, 11, {"Rocket":8}, 2)
+        self.db.roll(1, 11, 3)
+        with patch.object(self.db, "_credit", side_effect=sqlite3.IntegrityError):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.roll(1, 11, 4)
+        other = Store(self.path)
+        self.addCleanup(other.close)
+        second = Collection(other.db)
+        self.assertEqual(second.roll_status(1, 11).remaining, 1)
+        self.db.roll(1, 11, 4)
+        with self.assertRaises(TradeError):
+            second.roll(1, 11, 5)
+        self.assertEqual(second.roll_status(1, 11).remaining, 0)
 
     def test_market_untouched(self):
         market = Market(self.store.db)
@@ -329,6 +374,27 @@ class MenuTests(unittest.IsolatedAsyncioTestCase):
             await self.cog.open(i, cmd)
             self.assertIn(value, i.edit_original_response.call_args.kwargs["embed"].description)
         self.assertFalse(self.cog.rolling)
+
+    async def test_common_button_and_command_share_limit(self):
+        i = self.i
+        self.cog.db.roll(7, 8, 1)
+        self.cog.db.roll(7, 8, 2)
+        await self.cog.open(i, "bloxfruit", fresh=True)
+        self.assertIn("1/3", i.edit_original_response.call_args.kwargs["embed"].description)
+        button = self.view().children[0]
+        self.assertFalse(button.disabled)
+        i.response.is_done.return_value = True
+        with patch("cogs.fruit.asyncio.sleep", new_callable=AsyncMock) as wait:
+            await button.callback(i)
+            self.assertTrue(self.view().children[0].disabled)
+            self.assertIn("hết 3 lượt", i.edit_original_response.call_args.kwargs["embed"].description)
+            i.id = 8
+            await self.cog.open(i, "random", fresh=True)
+            self.assertIn("hết 3 lượt", i.edit_original_response.call_args.kwargs["content"])
+            wait.assert_awaited_once_with(5)
+        await self.cog.open(i, "bloxfruit", fresh=True)
+        self.assertTrue(self.view().children[0].disabled)
+        self.assertIn("<t:", i.edit_original_response.call_args.kwargs["embed"].description)
 
     async def test_roll_reentry_and_disconnection(self):
         i = self.i
