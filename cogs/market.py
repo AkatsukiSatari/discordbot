@@ -50,7 +50,7 @@ def profile_embed(engine, guild, member, q):
     account = engine.read_account(guild, member.id)
     equity = account.equity(q)
     net = engine.net_transfers(guild, member.id)
-    profit = equity - CAPITAL - net - engine.fruit_flow(guild, member.id)
+    profit = equity - CAPITAL - net
     ranking = engine.ranking(guild, q)
     rank = 1 + sum(total > equity for _, total in ranking)
     embed = discord.Embed(title="Hồ sơ Market", colour=0x5865F2,
@@ -67,7 +67,7 @@ def profile_embed(engine, guild, member, q):
     embed.add_field(name="Số lượng và giá trị theo công ty", value="\n".join(rows), inline=False)
     embed.add_field(name="Lãi/lỗ đầu tư", value=f"**{amount(profit)} điểm**")
     embed.add_field(name="Điểm nhận trừ điểm chuyển", value=amount(net))
-    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển tiền và mua bán fruit")
+    embed.set_footer(text=f"Giá đầu phiên {label(q)} (giờ Việt Nam) • Lãi/lỗ đã loại trừ chuyển tiền")
     return embed
 
 
@@ -106,7 +106,7 @@ def render(account, engine, guild, user, q, symbol, page, notice=""):
         net = engine.net_transfers(guild, user)
         embed.add_field(name="Biến động tài sản",
                         value=f"Vốn ban đầu {points(CAPITAL)} · Nhận trừ chuyển {amount(net)}\n"
-                              f"Lãi/lỗ đầu tư **{amount(equity - CAPITAL - net - engine.fruit_flow(guild, user))} điểm**", inline=False)
+                              f"Lãi/lỗ đầu tư **{amount(equity - CAPITAL - net)} điểm**", inline=False)
     elif page == "history":
         rows = [f"<t:{ts}:f> · {ACTIONS[side]} **{points(qty)} {code}** × {price} = {points(qty*price)}"
                 for side, code, qty, price, ts in engine.history(guild, user)]

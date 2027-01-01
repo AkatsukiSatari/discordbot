@@ -234,11 +234,6 @@ class Market:
             );
             CREATE INDEX IF NOT EXISTS market_sent ON market_transfers(guild,sender,created DESC);
             CREATE INDEX IF NOT EXISTS market_received ON market_transfers(guild,recipient,created DESC);
-            CREATE TABLE IF NOT EXISTS fruit_cash (
-                request INTEGER, guild INTEGER NOT NULL, user INTEGER, delta INTEGER NOT NULL,
-                PRIMARY KEY(request,user)
-            );
-            CREATE INDEX IF NOT EXISTS fruit_cash_owner ON fruit_cash(guild,user);
         """)
         # Rename both tables atomically without recalculating balances or purchase prices.
         renames = [(new, old) for old, new in LEGACY_SYMBOLS.items()]
@@ -350,10 +345,6 @@ class Market:
             "SELECT COALESCE(SUM(CASE WHEN recipient=? THEN amount ELSE -amount END),0) "
             "FROM market_transfers WHERE guild=? AND (sender=? OR recipient=?)",
             (user, guild, user, user)).fetchone()[0]
-
-    def fruit_flow(self, guild, user):
-        return self.db.execute("SELECT COALESCE(SUM(delta),0) FROM fruit_cash WHERE guild=? AND user=?",
-                               (guild, user)).fetchone()[0]
 
     def history(self, guild, user):
         return self.db.execute(

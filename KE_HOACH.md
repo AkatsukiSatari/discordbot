@@ -2,10 +2,10 @@
 
 ## Bộ sưu tập fruit
 
-1. Đối chiếu 44 ảnh với 5 tier. Danh mục chỉ để xem tên, giá và ảnh minh họa miễn phí.
-2. Dùng ví Market của đúng server. Ghi thay đổi kho, ví và lịch sử trong cùng giao dịch SQLite, ngăn xử lý trùng.
-3. Mở kho, bảng Top 5, chợ giá cố định và đề nghị đổi nhiều loại cho toàn server. Tự giải phóng phần đang rao sau 24 giờ.
-4. Thử khởi động lại, hết hạn, đổi quyền, vượt số dư, tranh mua một lô, chênh lệch đúng và vượt 50%. Đối chiếu dữ liệu trước và sau khi triển khai.
+1. Gỡ chợ fruit, đóng tin bán cũ và giữ đề nghị đổi trái. Tách bộ sưu tập khỏi ví Market.
+2. Mở Common Chest miễn phí theo tỷ lệ tier trong Excel và trọng số của từng trái trong TXT. Lưu kết quả trước khi hiển thị GIF 5 giây.
+3. Ghép 8 trái cùng tier thành 1 trái ngẫu nhiên ở tier kế tiếp. Hiển thị tỷ lệ trước khi ghép, loại các trái đang chờ đổi.
+4. Kiểm tra đủ 44 loại, từng ranh giới trọng số, khởi động lại, thao tác trùng, hết hạn, đổi quyền và tự hoàn tác nếu ghi kho thất bại.
 
 ## Game mô phỏng danh mục đầu tư /market
 

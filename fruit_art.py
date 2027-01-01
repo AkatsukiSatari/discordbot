@@ -1,10 +1,11 @@
 """Render small in-game cards from the server owner's local WebP artwork."""
 import math
+import secrets
 from functools import lru_cache
 from io import BytesIO
 from PIL import Image, ImageDraw
 
-from fruit import ROOT, TIERS, CATALOG, money
+from fruit import ROOT, TIERS, CATALOG, rate, tier_rate
 from market_chart import font
 
 ASSETS = ROOT / "fruit_assets"
@@ -52,7 +53,7 @@ def banner():
     label(d, 38, 42, "W I N G S B E A T    /    0 1", 20, GOLD, True)
     label(d, 35, 103, "Common Chest", 51, TEXT, True)
     label(d, 38, 161, "44 fruit   •   5 tier   •   Bộ sưu tập", 24, DIM)
-    for i, name in enumerate(n for n, f in CATALOG.items() if f.tier == "Common"):
+    for i, name in enumerate(("Rocket", "Ice", "Ghost", "Portal", "Magma", "Spirit", "Kitsune")):
         place(im, name, 63+i*66, 232, 56)
     return png(im)
 
@@ -61,9 +62,11 @@ def table(title, names, stock=None):
     im = Image.new("RGB", (1050, 122+len(names)*78), BG)
     d = ImageDraw.Draw(im)
     label(d, 24, 32, title, 28, TEXT, True)
-    columns = [(30,"FRUIT"), (355,"TIER"), (730,"GIÁ TRỊ  /  TRÁI")]
+    columns = [(30,"FRUIT"), (355,"TIER"), (730,"ĐIỂM  /  TRÁI")]
     if stock is not None:
-        columns += [(813,"TỔNG"), (915,"RAO BÁN"), (1020,"ĐỔI")]
+        columns += [(860,"TỔNG"), (1020,"CHỜ ĐỔI")]
+    else:
+        columns.append((1020, "COMMON CHEST"))
     for x, text in columns:
         label(d, x, 85, text, 17, DIM, True, "r" if x>400 else "l")
     for j, name in enumerate(names):
@@ -75,10 +78,12 @@ def table(title, names, stock=None):
         place(im, name, 58, y, 54)
         label(d, 100, y, name, 27, ink, True)
         label(d, 355, y, fruit.tier, 23, ink, True)
-        label(d, 730, y, money(fruit.price), 22, GOLD, True, "r")
+        label(d, 730, y, f"{fruit.score:,}".replace(",", "."), 22, GOLD, True, "r")
         if stock is not None:
-            for x, qty in zip((813, 915, 1020), stock[name]):
+            for x, qty in zip((860, 1020), stock[name]):
                 label(d, x, y, qty, 20, TEXT if qty else DIM, True, "r")
+        else:
+            label(d, 1020, y, f"{rate(name):.5%}", 22, TEXT, True, "r")
     return png(im)
 
 
@@ -86,11 +91,11 @@ def table(title, names, stock=None):
 def distribution():
     im = Image.new("RGB", (860, 452), BG)
     draw = ImageDraw.Draw(im)
-    label(draw, 32, 40, "Bộ sưu tập", 30, TEXT, True)
+    label(draw, 32, 40, "Common Chest", 30, TEXT, True)
     label(draw, 828, 40, f"{len(CATALOG)} mẫu", 25, GOLD, True, "r")
     for idx, (tier, ink) in enumerate(TIERS.items()):
         names = [n for n, f in CATALOG.items() if f.tier == tier]
-        fraction = len(names)/len(CATALOG)
+        fraction = tier_rate(tier)
         mid = 112+idx*72
         place(im, names[0], 55, mid, 50)
         label(draw, 98, mid, tier, 26, ink, True)
@@ -101,29 +106,46 @@ def distribution():
     return png(im)
 
 
-@lru_cache(maxsize=7)
+@lru_cache(maxsize=1)
+def backdrop():
+    im = Image.new("RGB", (500, 310), BG)
+    d = ImageDraw.Draw(im)
+    for radius in range(154, 2, -2):
+        v = 154 - radius
+        d.ellipse((250-radius,135-radius,250+radius,135+radius),
+                  fill=(13+v//4,19+v//4,34+v//2))
+    return im
+
+
+def frame(name, phase=0, progress=1.0):
+    im = backdrop().copy()
+    d = ImageDraw.Draw(im)
+    tier = CATALOG[name].tier
+    ink = TIERS[tier]
+    for k in range(18):
+        angle = 2 * math.pi * k / 18 + phase
+        radius = 108 + (k % 3)*14
+        x, y = 250+math.cos(angle)*radius, 126+math.sin(angle)*radius*.74
+        size = 2+1.7*math.sin(3*angle)
+        d.ellipse((x-size,y-size,x+size,y+size), fill=GOLD if k%2 else ink)
+    place(im, name, 250, 125+round(9*math.sin(phase*4)), 174)
+    label(d, 250, 236, name, 30, ink, True, "m")
+    label(d, 250, 269, tier, 20, ink, True, "m")
+    d.rounded_rectangle((35, 293, 465, 298), 2, fill=ROW)
+    d.rounded_rectangle((35, 293, 35+round(430*progress), 298), 2, fill=GOLD)
+    return im
+
+
+@lru_cache(maxsize=44)
 def showcase(name):
-    """Animated illustration only. No inventory, purchases or rewards."""
-    frames = []
-    for t in range(24):
-        a = 2 * math.pi * t / 24
-        im = Image.new("RGB", (500, 292), BG)
-        d = ImageDraw.Draw(im)
-        for radius in range(133, 2, -4):
-            v = 133 - radius
-            d.ellipse((250-radius,132-radius,250+radius,132+radius),
-                      fill=(13+v//3,19+v//3,34+v//2))
-        for k in range(16):
-            angle = 2 * math.pi * k / 16 + a
-            r = 92 + (k%3)*13
-            x, y = 250+math.cos(angle)*r, 127+math.sin(angle)*r*.83
-            size = 2+2*math.sin(3*angle)
-            d.ellipse((x-size,y-size,x+size,y+size), fill=GOLD if k%2 else DIM)
-        place(im, name, 250, 126+round(7*math.sin(a)), 140)
-        ink = TIERS[CATALOG[name].tier]
-        label(d, 250, 234, name, 29, ink, True, "m")
-        label(d, 250, 268, CATALOG[name].tier, 19, ink, True, "m")
-        frames.append(im)
+    return png(frame(name))
+
+
+def animation():
+    # Illustrations are independent of the item already saved in the inventory.
+    sequence = secrets.SystemRandom().sample(tuple(CATALOG), 20)
+    frames = [frame(sequence[t//2], math.pi*t/20, (t+1)/40).quantize(colors=128)
+              for t in range(40)]
     data = BytesIO()
-    frames[0].save(data, "GIF", save_all=True, append_images=frames[1:], duration=70, loop=0)
+    frames[0].save(data, "GIF", save_all=True, append_images=frames[1:], duration=[120, 130]*20)
     return data.getvalue()

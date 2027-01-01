@@ -1,8 +1,10 @@
 """Per-server collection and player-to-player exchanges."""
 import json
 import re
+import secrets
 import time
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from market import TradeError
@@ -12,36 +14,60 @@ TIERS = {"Common": "#878787", "Uncommon": "#2ea8ca", "Epic": "#692acc",
          "Legendary": "#e430e3", "Mythical": "#e54749"}
 NEXT_TIER = dict(zip(TIERS, tuple(TIERS)[1:]))
 UPGRADE_COUNT = 8
-MAX_MONEY = 2**63 - 1
 DAY = 86400
+# Excel percentages in tenths of a percent. Rare is displayed as Epic.
+TIER_WEIGHTS = {"Common": 550, "Uncommon": 250, "Epic": 120, "Legendary": 65, "Mythical": 15}
 
 
-def money(value):
-    if value is None:
-        return "Chưa có giá"
-    return "$" + f"{value:,}".replace(",", ".")
+def points(value):
+    return f"{value:,} điểm".replace(",", ".")
 
 
 @dataclass(frozen=True)
 class Fruit:
     name: str
     tier: str
-    price: int | None
+    score: int
+    weight: int  # hundredths of a unit from the source file
 
 
 def load_catalog():
-    data = json.loads((ROOT / "fruit_catalog.json").read_text(encoding="utf-8"))
+    data = json.loads((ROOT / "fruit_catalog.json").read_text(encoding="utf-8"), parse_float=Decimal)
     result = {}
     for name, spec in data.items():
-        price = spec["price"]
+        score = spec["score"]
+        weight = spec["weight"] * 100
         if (spec["tier"] not in TIERS or not re.fullmatch(r"[A-Za-z0-9 -]{1,40}", name)
-                or (price is not None and (type(price) is not int or not 0 < price <= MAX_MONEY))):
+                or type(score) is not int or score <= 0
+                or type(spec["weight"]) not in (int, Decimal) or weight <= 0 or weight != int(weight)):
             raise ValueError(f"Dữ liệu fruit không hợp lệ: {name}")
-        result[name] = Fruit(name, spec["tier"], price)
+        result[name] = Fruit(name, spec["tier"], score, int(weight))
+    if {f.tier for f in result.values()} != set(TIER_WEIGHTS):
+        raise ValueError("Mỗi tier cần có ít nhất một fruit.")
     return result
 
 
 CATALOG = load_catalog()
+POOLS = {tier: {f.name: f.weight for f in CATALOG.values() if f.tier == tier} for tier in TIERS}
+
+
+def weighted_choice(pool):
+    ticket = secrets.randbelow(sum(pool.values()))
+    for name, weight in pool.items():
+        if ticket < weight:
+            return name
+        ticket -= weight
+    raise ValueError("Bảng trọng số không hợp lệ.")
+
+
+def tier_rate(tier):
+    return TIER_WEIGHTS[tier] / sum(TIER_WEIGHTS.values())
+
+
+def rate(name, *, within_tier=False):
+    fruit = CATALOG[name]
+    share = fruit.weight / sum(POOLS[fruit.tier].values())
+    return share if within_tier else tier_rate(fruit.tier) * share
 
 
 def parse_items(text, *, limit=5):
@@ -70,18 +96,12 @@ class Offer:
     owner: int
     give: dict
     want: dict
-    price: int
     expires: int
-
-    @property
-    def kind(self):
-        return "trade" if self.want else "ah"
 
 
 class Collection:
-    def __init__(self, db, catalog=None):
+    def __init__(self, db):
         self.db = db
-        self.catalog = CATALOG if catalog is None else catalog
         db.executescript("""
             CREATE TABLE IF NOT EXISTS fruit_inventory(
                 guild INTEGER, user INTEGER, name TEXT, qty INTEGER NOT NULL CHECK(qty>=0),
@@ -99,6 +119,8 @@ class Collection:
                 request INTEGER PRIMARY KEY, guild INTEGER, user INTEGER,
                 action TEXT, details TEXT, created INTEGER
             );
+            -- Legacy sales reserved stock without debiting it. Closing them releases it once.
+            UPDATE fruit_offers SET status='cancelled' WHERE status='open' AND price>0;
         """)
 
     def value(self, items):
@@ -106,12 +128,10 @@ class Collection:
             raise TradeError("Chọn từ 1 đến 5 loại fruit.")
         total = 0
         for name, qty in items.items():
-            fruit = self.catalog.get(name)
+            fruit = CATALOG.get(name)
             if not fruit or type(qty) is not int or not 1 <= qty <= 999999:
                 raise TradeError("Tên hoặc số lượng fruit không hợp lệ.")
-            if fruit.price is None:
-                raise TradeError(f"{name} chưa có giá.")
-            total += fruit.price * qty
+            total += fruit.score * qty
         return total
 
     def validate_trade(self, give, want):
@@ -120,23 +140,6 @@ class Collection:
             raise TradeError("Không đặt cùng một loại fruit ở cả hai phía.")
         if high * 2 > low * 3:
             raise TradeError("Chênh lệch quá 50% giá trị bên thấp hơn.")
-
-    def cash(self, guild, user):
-        row = self.db.execute("SELECT cash FROM market_accounts WHERE guild=? AND user=?",
-                              (guild, user)).fetchone()
-        if not row:
-            raise TradeError("Hãy mở /market menu để tạo ví trước.")
-        return row[0]
-
-    def _pay(self, request, guild, user, delta):
-        balance = self.cash(guild, user) + delta
-        if balance < 0:
-            raise TradeError("Ví Market không đủ $.")
-        if balance > MAX_MONEY:
-            raise TradeError("Ví người nhận vượt giới hạn.")
-        self.db.execute("UPDATE market_accounts SET cash=? WHERE guild=? AND user=?",
-                        (balance, guild, user))
-        self.db.execute("INSERT INTO fruit_cash VALUES (?,?,?,?)", (request, guild, user, delta))
 
     def _record(self, request, guild, user, action, details, now):
         result = self.db.execute("INSERT OR IGNORE INTO fruit_actions VALUES(?,?,?,?,?,?)",
@@ -150,104 +153,103 @@ class Collection:
             self.db.execute("UPDATE fruit_inventory SET qty=qty+? WHERE guild=? AND user=? AND name=?",
                             (qty, guild, user, name))
 
-    def offers(self, guild, kind, *, owner=None, now=None):
+    def offers(self, guild, *, owner=None, now=None):
         now = int(time.time()) if now is None else now
-        query = ("SELECT id,guild,owner,give_items,want_items,price,expires FROM fruit_offers "
-                 "WHERE guild=? AND status='open' AND expires>?")
+        query = ("SELECT id,guild,owner,give_items,want_items,expires FROM fruit_offers "
+                 "WHERE guild=? AND status='open' AND price=0 AND expires>?")
         args = [guild, now]
         if owner is not None:
             query += " AND owner=?"
             args.append(owner)
-        if kind:
-            query += " AND price=0" if kind == "trade" else " AND price>0"
-        return [Offer(i, g, u, json.loads(a), json.loads(b), p, t)
-                for i, g, u, a, b, p, t in self.db.execute(query + " ORDER BY id DESC", args)]
+        return [Offer(i, g, u, json.loads(a), json.loads(b), t)
+                for i, g, u, a, b, t in self.db.execute(query + " ORDER BY id DESC", args)]
 
     def inventory(self, guild, user, *, now=None):
         # Reservations are derived from live offers. Expiry releases them even after downtime.
-        stock = {name: [qty, 0, 0] for name, qty in self.db.execute(
+        stock = {name: [qty, 0] for name, qty in self.db.execute(
             "SELECT name,qty FROM fruit_inventory WHERE guild=? AND user=? AND qty>0", (guild, user))}
-        for offer in self.offers(guild, None, owner=user, now=now):
+        for offer in self.offers(guild, owner=user, now=now):
             for name, qty in offer.give.items():
-                stock[name][1 if offer.price else 2] += qty
+                stock[name][1] += qty
         return stock
 
     def top(self, guild, user):
         items = self.inventory(guild, user)
-        keys = sorted(items, key=lambda n: (-(self.catalog[n].price or 0), n))
+        keys = sorted(items, key=lambda n: (-CATALOG[n].score, n))
         return {k: items[k] for k in keys[:5]}
 
     def materials(self, guild, user):
         groups = {tier: {} for tier in NEXT_TIER}
-        for name, (qty, sale, trade) in self.inventory(guild, user).items():
-            tier = self.catalog[name].tier
-            free = qty - sale - trade
+        for name, (qty, trade) in self.inventory(guild, user).items():
+            tier = CATALOG[name].tier
+            free = qty - trade
             if tier in groups and free > 0:
                 groups[tier][name] = free
         return groups
 
-    def check_upgrade(self, guild, user, items, target):
-        if (not items or any(n not in self.catalog or type(q) is not int or q <= 0
+    def roll(self, guild, user, request):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            tier = weighted_choice(TIER_WEIGHTS)
+            name = weighted_choice(POOLS[tier])
+            self._record(request, guild, user, "roll", {"received": name}, int(time.time()))
+            self._credit(guild, user, {name: 1})
+            return name
+
+    def check_upgrade(self, guild, user, items):
+        if (not items or any(n not in CATALOG or type(q) is not int or q <= 0
                              for n, q in items.items()) or sum(items.values()) != UPGRADE_COUNT):
             raise TradeError(f"Cần đúng {UPGRADE_COUNT} fruit cùng tier.")
-        tiers = {self.catalog[n].tier for n in items}
+        tiers = {CATALOG[n].tier for n in items}
         if len(tiers) != 1:
             raise TradeError("Không thể ghép fruit khác tier.")
         tier = tiers.pop()
         if tier not in NEXT_TIER:
             raise TradeError("Mythical là tier cao nhất, không thể nâng thêm.")
-        if target not in self.catalog or self.catalog[target].tier != NEXT_TIER[tier]:
-            raise TradeError(f"Chỉ có thể nâng {tier} lên {NEXT_TIER[tier]}.")
         self._available(guild, user, items, int(time.time()))
+        return NEXT_TIER[tier]
 
-    def upgrade(self, guild, user, items, target, request):
+    def upgrade(self, guild, user, items, request):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            self.check_upgrade(guild, user, items, target)
+            tier = self.check_upgrade(guild, user, items)
+            target = weighted_choice(POOLS[tier])
             self._record(request, guild, user, "upgrade", {"used": items, "received": target}, int(time.time()))
             self._credit(guild, user, {n: -q for n, q in items.items()})
             self._credit(guild, user, {target: 1})
+            return target
 
     def _available(self, guild, user, items, now):
         stock = self.inventory(guild, user, now=now)
         for name, qty in items.items():
-            total, sale, trade = stock.get(name, (0, 0, 0))
-            if qty > total - sale - trade:
-                raise TradeError(f"Bạn chỉ còn {total-sale-trade} {name} chưa rao bán hoặc trao đổi.")
+            total, trade = stock.get(name, (0, 0))
+            if qty > total - trade:
+                raise TradeError(f"Bạn chỉ còn {total-trade} {name} chưa dùng để trao đổi.")
 
     def check_post(self, guild, user, give):
-        self.cash(guild, user)
         self._available(guild, user, give, int(time.time()))
 
-    def post(self, guild, user, give, request, *, price=None, want=None):
+    def post(self, guild, user, give, request, *, want):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
-            self.cash(guild, user)
-            if want is not None:
-                if price is not None:
-                    raise TradeError("Trao đổi chỉ nhận fruit.")
-                self.validate_trade(give, want)
-            else:
-                self.value(give)
-                if len(give) != 1 or type(price) is not int or not 0 < price <= MAX_MONEY:
-                    raise TradeError("Chọn một loại fruit và giá bán nguyên dương.")
+            self.validate_trade(give, want)
             self._available(guild, user, give, now)
-            self._record(request, guild, user, "post", [give, want, price], now)
+            self._record(request, guild, user, "post", [give, want], now)
             self.db.execute("""INSERT INTO fruit_offers
                 (id,guild,owner,give_items,want_items,price,expires) VALUES(?,?,?,?,?,?,?)""",
-                (request, guild, user, json.dumps(give), json.dumps(want or {}), price or 0, now+DAY))
+                (request, guild, user, json.dumps(give), json.dumps(want), 0, now+DAY))
 
     def settle(self, guild, user, offer, request, *, cancel=False):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
             # Always resolve against current server data and the exact terms shown.
-            row = self.db.execute("""SELECT owner,give_items,want_items,price,expires FROM fruit_offers
-                WHERE id=? AND guild=? AND status='open' AND expires>?""",
+            row = self.db.execute("""SELECT owner,give_items,want_items,expires FROM fruit_offers
+                WHERE id=? AND guild=? AND status='open' AND price=0 AND expires>?""",
                 (offer.id, guild, now)).fetchone()
             if not row or Offer(offer.id, guild, row[0], json.loads(row[1]), json.loads(row[2]),
-                                row[3], row[4]) != offer:
+                                row[3]) != offer:
                 raise TradeError("Tin đã hết hạn, đã đóng hoặc không thuộc server này.")
             if cancel != (user == offer.owner):
                 raise TradeError("Chỉ chủ tin được gỡ tin. Bạn không thể nhận tin của chính mình.")
@@ -256,15 +258,10 @@ class Collection:
                             ("cancelled" if cancel else "done", None if cancel else user, offer.id))
             if cancel:
                 return
-            self.cash(guild, user)
             self._available(guild, offer.owner, offer.give, now)
-            if offer.want:
-                self.validate_trade(offer.give, offer.want)
-                self._available(guild, user, offer.want, now)
-                self._credit(guild, user, {n: -q for n, q in offer.want.items()})
-                self._credit(guild, offer.owner, offer.want)
-            else:
-                self._pay(request, guild, user, -offer.price)
-                self._pay(request, guild, offer.owner, offer.price)
+            self.validate_trade(offer.give, offer.want)
+            self._available(guild, user, offer.want, now)
+            self._credit(guild, user, {n: -q for n, q in offer.want.items()})
+            self._credit(guild, offer.owner, offer.want)
             self._credit(guild, offer.owner, {n: -q for n, q in offer.give.items()})
             self._credit(guild, user, offer.give)
