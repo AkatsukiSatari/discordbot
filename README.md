@@ -4,7 +4,7 @@ Bot Python chạy trên Windows, hỗ trợ quản lý quyền, bình chọn, ch
 
 ## Bộ sưu tập fruit
 
-Mỗi người có **3 lượt mở Common Chest** trong từng server, mỗi lượt tốn **50.000 token** trừ trực tiếp từ ví `/market` (cần mở `/market menu` trước để tạo ví). Lượt thứ 3 bắt đầu thời gian chờ 24 giờ. Hết thời gian chờ, cả 3 lượt được cấp lại cùng lúc. Lệnh và nút mở dùng chung lượt. Bot lưu lịch sử qua các lần khởi động lại. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Khoản chi mở Common Chest được tách riêng khỏi chỉ số lãi/lỗ đầu tư cổ phiếu trên `/market profile`. Bot đã gỡ chợ fruit.
+Mỗi người có **5 lượt mở Common Chest** trong từng server (riêng tài khoản đặc biệt có lượt mở không giới hạn), mỗi lượt tốn **50.000 token** trừ trực tiếp từ ví `/market` (cần mở `/market menu` trước để tạo ví). Lượt thứ 5 bắt đầu thời gian chờ 24 giờ. Hết thời gian chờ, cả 5 lượt được cấp lại cùng lúc. Nếu trong 10 lần quay gần nhất có trái F xuất hiện lặp lại, trọng số của nhóm tier chứa trái F sẽ được tăng lên. Lệnh và nút mở dùng chung lượt. Bot lưu lịch sử qua các lần khởi động lại. Kho riêng theo người chơi và server. Giá trị mỗi trái được hiển thị bằng token để so sánh khi trao đổi và xếp hạng. Khoản chi mở Common Chest được tách riêng khỏi chỉ số lãi/lỗ đầu tư cổ phiếu trên `/market profile`. Bot đã gỡ chợ fruit.
 
 | Lệnh | Cách dùng |
 | --- | --- |

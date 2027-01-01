@@ -10,8 +10,8 @@ from discord.ext import commands
 
 import fruit_art as art
 from cogs.access import allowed
-from fruit import (CATALOG, NEXT_TIER, POOLS, ROLL_COST, TIERS, UPGRADE_COUNT, Collection,
-                   describe, parse_items, rate, tier_rate, token_value)
+from fruit import (CATALOG, NEXT_TIER, POOLS, ROLL_COST, ROLL_LIMIT, TIERS, UPGRADE_COUNT,
+                   Collection, describe, parse_items, rate, tier_rate, token_value)
 from market import TradeError
 
 log = logging.getLogger(__name__)
@@ -418,7 +418,7 @@ class FruitCog(commands.Cog):
     async def home(self, i: discord.Interaction):
         await self.open(i, "bloxfruit", fresh=True)
 
-    @random_group.command(name="common", description=f"Mở Common Chest tốn {token_value(ROLL_COST)}, nhận lại 3 lượt sau 24 giờ từ lượt thứ 3")
+    @random_group.command(name="common", description=f"Mở Common Chest tốn {token_value(ROLL_COST)}, nhận lại {ROLL_LIMIT} lượt sau 24 giờ từ lượt thứ {ROLL_LIMIT}")
     async def common(self, i: discord.Interaction):
         await self.open(i, "random", fresh=True)
 

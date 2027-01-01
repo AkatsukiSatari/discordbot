@@ -66,7 +66,7 @@ class CollectionTests(unittest.TestCase):
             start = 0
             for name, weight in pool.items():
                 request += 1
-                now = 1_800_000_000 + ((request - 1) // 3) * DAY
+                now = 1_800_000_000 + ((request - 1) // 5) * DAY
                 with patch("fruit.time.time", return_value=now), patch(
                         "fruit.secrets.randbelow", side_effect=[tier_start, start]):
                     self.assertEqual(self.db.roll(1, 11, request), name)
@@ -81,51 +81,52 @@ class CollectionTests(unittest.TestCase):
         self.assertFalse(self.db.inventory(2, 11))
         self.assertFalse(self.db.inventory(1, 12))
 
-    def test_cooldown_starts_on_third_roll_and_repeats(self):
-        self.seed_cash(11, 6 * ROLL_COST)
+    def test_cooldown_starts_on_fifth_roll_and_repeats(self):
+        self.seed_cash(11, 10 * ROLL_COST)
         first = 1_800_000_000
-        third = first + 7200
-        for request, ts in enumerate((first, first+3600, third), 1):
+        fifth = first + 7200
+        for request, ts in enumerate((first, first + 1800, first + 3600, first + 5400, fifth), 1):
             with patch("fruit.time.time", return_value=ts):
                 self.db.roll(1, 11, request)
-                self.assertEqual(self.db.roll_status(1, 11).remaining, 3-request)
+                self.assertEqual(self.db.roll_status(1, 11).remaining, 5 - request)
         self.store.close()
         self.setup_db()
-        with patch("fruit.time.time", return_value=third + DAY - 1):
-            self.assertEqual(self.db.roll_status(1, 11).reset_at, third + DAY)
-            self.assertEqual(self.db.roll_status(2, 11).remaining, 3)
-            self.assertEqual(self.db.roll_status(1, 12).remaining, 3)
-            with self.assertRaisesRegex(TradeError, str(third + DAY)):
-                self.db.roll(1, 11, 4)
-            self.assertEqual(sum(x[0] for x in self.db.inventory(1, 11).values()), 3)
-        with patch("fruit.time.time", return_value=third + DAY):
-            self.assertEqual(self.db.roll_status(1, 11).remaining, 3)
-            for request in (4, 5, 6):
+        with patch("fruit.time.time", return_value=fifth + DAY - 1):
+            self.assertEqual(self.db.roll_status(1, 11).reset_at, fifth + DAY)
+            self.assertEqual(self.db.roll_status(2, 11).remaining, 5)
+            self.assertEqual(self.db.roll_status(1, 12).remaining, 5)
+            with self.assertRaisesRegex(TradeError, str(fifth + DAY)):
+                self.db.roll(1, 11, 6)
+            self.assertEqual(sum(x[0] for x in self.db.inventory(1, 11).values()), 5)
+        with patch("fruit.time.time", return_value=fifth + DAY):
+            self.assertEqual(self.db.roll_status(1, 11).remaining, 5)
+            for request in (6, 7, 8, 9, 10):
                 self.db.roll(1, 11, request)
-            self.assertEqual(self.db.roll_status(1, 11).reset_at, third + 2 * DAY)
+            self.assertEqual(self.db.roll_status(1, 11).reset_at, fifth + 2 * DAY)
             with self.assertRaises(TradeError):
-                self.db.roll(1, 11, 7)
+                self.db.roll(1, 11, 11)
 
     def test_last_roll_shared_across_connections_and_failed_rolls_do_not_count(self):
-        self.seed_cash(11, 4 * ROLL_COST)
-        self.db.roll(1, 11, 1)
+        self.seed_cash(11, 6 * ROLL_COST)
+        for req in (1, 2, 3):
+            self.db.roll(1, 11, req)
         with self.assertRaises(TradeError):
             self.db.roll(1, 11, 1)
         self.assertEqual(self.db.cash(1, 11), 3 * ROLL_COST)
-        self.seed(11, {"Rocket":8})
-        self.db.upgrade(1, 11, {"Rocket":8}, 2)
-        self.db.roll(1, 11, 3)
+        self.seed(11, {"Rocket": 8})
+        self.db.upgrade(1, 11, {"Rocket": 8}, 4)
+        self.db.roll(1, 11, 5)
         with patch.object(self.db, "_credit", side_effect=sqlite3.IntegrityError):
             with self.assertRaises(sqlite3.IntegrityError):
-                self.db.roll(1, 11, 4)
+                self.db.roll(1, 11, 6)
         self.assertEqual(self.db.cash(1, 11), 2 * ROLL_COST)
         other = Store(self.path)
         self.addCleanup(other.close)
         second = Collection(other.db)
         self.assertEqual(second.roll_status(1, 11).remaining, 1)
-        self.db.roll(1, 11, 4)
+        self.db.roll(1, 11, 6)
         with self.assertRaises(TradeError):
-            second.roll(1, 11, 5)
+            second.roll(1, 11, 7)
         self.assertEqual(second.roll_status(1, 11).remaining, 0)
         self.assertEqual(second.cash(1, 11), ROLL_COST)
 
@@ -156,6 +157,28 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.db.cash(1, uid), 0)
         with self.assertRaisesRegex(TradeError, "50.000 token"):
             self.db.roll(1, uid, 6)
+
+    def test_adjusted_tier_weights_boosts_repeated_fruit_tier_within_last_10_rolls(self):
+        uid = next(iter(UNLIMITED_ROLL_USERS))
+        self.seed_cash(uid, 20 * ROLL_COST)
+        self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
+        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice", "Uncommon", "Ice"]):
+            self.db.roll(1, uid, 1)
+            self.db.roll(1, uid, 2)
+        boosted = self.db.adjusted_tier_weights(1, uid)
+        self.assertEqual(boosted["Uncommon"], TIER_WEIGHTS["Uncommon"] + TIER_WEIGHTS["Uncommon"] // 2)
+        self.assertEqual(boosted["Common"], TIER_WEIGHTS["Common"])
+        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]) as choice:
+            self.db.roll(1, uid, 3)
+            self.assertEqual(choice.call_args_list[0].args[0], boosted)
+        boosted3 = self.db.adjusted_tier_weights(1, uid)
+        self.assertEqual(boosted3["Uncommon"], TIER_WEIGHTS["Uncommon"] * 2)
+        distinct = [n for n in CATALOG if n != "Ice"][:10]
+        for idx, name in enumerate(distinct, 4):
+            tier = CATALOG[name].tier
+            with patch("fruit.weighted_choice", side_effect=[tier, name]):
+                self.db.roll(1, uid, idx)
+        self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
         self.assertEqual(market.fruit_flow(1, 11), -50_000)
         self.assertEqual(self.db.roll_status(1, 11).remaining, 2)
         self.seed(11, {"Rocket": 9})
@@ -177,6 +200,28 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.db.cash(1, uid), 0)
         with self.assertRaisesRegex(TradeError, "50.000 token"):
             self.db.roll(1, uid, 6)
+
+    def test_adjusted_tier_weights_boosts_repeated_fruit_tier_within_last_10_rolls(self):
+        uid = next(iter(UNLIMITED_ROLL_USERS))
+        self.seed_cash(uid, 20 * ROLL_COST)
+        self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
+        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice", "Uncommon", "Ice"]):
+            self.db.roll(1, uid, 1)
+            self.db.roll(1, uid, 2)
+        boosted = self.db.adjusted_tier_weights(1, uid)
+        self.assertEqual(boosted["Uncommon"], TIER_WEIGHTS["Uncommon"] + TIER_WEIGHTS["Uncommon"] // 2)
+        self.assertEqual(boosted["Common"], TIER_WEIGHTS["Common"])
+        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]) as choice:
+            self.db.roll(1, uid, 3)
+            self.assertEqual(choice.call_args_list[0].args[0], boosted)
+        boosted3 = self.db.adjusted_tier_weights(1, uid)
+        self.assertEqual(boosted3["Uncommon"], TIER_WEIGHTS["Uncommon"] * 2)
+        distinct = [n for n in CATALOG if n != "Ice"][:10]
+        for idx, name in enumerate(distinct, 4):
+            tier = CATALOG[name].tier
+            with patch("fruit.weighted_choice", side_effect=[tier, name]):
+                self.db.roll(1, uid, idx)
+        self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
 
     def test_legacy_sale_released_and_trade_preserved(self):
         self.seed(11, {"Rocket": 2})
@@ -443,21 +488,21 @@ class MenuTests(unittest.IsolatedAsyncioTestCase):
     async def test_common_button_and_command_share_limit(self):
         i = self.i
         with self.cog.db.db:
-            self.cog.db.db.execute("INSERT INTO market_accounts VALUES(7, 8, 200000)")
-        self.cog.db.roll(7, 8, 1)
-        self.cog.db.roll(7, 8, 2)
+            self.cog.db.db.execute("INSERT INTO market_accounts VALUES(7, 8, 300000)")
+        for req in (1, 2, 3, 4):
+            self.cog.db.roll(7, 8, req)
         await self.cog.open(i, "bloxfruit", fresh=True)
-        self.assertIn("1/3", i.edit_original_response.call_args.kwargs["embed"].description)
+        self.assertIn("1/5", i.edit_original_response.call_args.kwargs["embed"].description)
         button = self.view().children[0]
         self.assertFalse(button.disabled)
         i.response.is_done.return_value = True
         with patch("cogs.fruit.asyncio.sleep", new_callable=AsyncMock) as wait:
             await button.callback(i)
             self.assertTrue(self.view().children[0].disabled)
-            self.assertIn("hết 3 lượt", i.edit_original_response.call_args.kwargs["embed"].description)
+            self.assertIn("hết 5 lượt", i.edit_original_response.call_args.kwargs["embed"].description)
             i.id = 8
             await self.cog.open(i, "random", fresh=True)
-            self.assertIn("hết 3 lượt", i.edit_original_response.call_args.kwargs["content"])
+            self.assertIn("hết 5 lượt", i.edit_original_response.call_args.kwargs["content"])
             wait.assert_awaited_once_with(5)
         await self.cog.open(i, "bloxfruit", fresh=True)
         self.assertTrue(self.view().children[0].disabled)

@@ -3,6 +3,7 @@ import json
 import re
 import secrets
 import time
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -15,8 +16,9 @@ TIERS = {"Common": "#878787", "Uncommon": "#2ea8ca", "Epic": "#692acc",
 NEXT_TIER = dict(zip(TIERS, tuple(TIERS)[1:]))
 UPGRADE_COUNT = 8
 DAY = 86400
-ROLL_LIMIT = 3
+ROLL_LIMIT = 5
 ROLL_COST = 50_000
+ROLL_WINDOW = 10
 UNLIMITED_ROLL_USERS = frozenset({788414471856848916})
 # Excel percentages in tenths of a percent. Rare is displayed as Epic.
 TIER_WEIGHTS = {"Common": 550, "Uncommon": 250, "Epic": 120, "Legendary": 65, "Mythical": 15}
@@ -255,6 +257,29 @@ class Collection:
             return RollStatus(0, last + DAY)
         return RollStatus(ROLL_LIMIT - used)
 
+    def adjusted_tier_weights(self, guild, user):
+        """Boost tier weights when any fruit F appears repeatedly in the last 10 rolls."""
+        weights = dict(TIER_WEIGHTS)
+        rows = self.db.execute(
+            "SELECT details FROM fruit_actions WHERE guild=? AND user=? AND action='roll' "
+            "ORDER BY created DESC, request DESC LIMIT ?",
+            (guild, user, ROLL_WINDOW),
+        ).fetchall()
+        counts = Counter()
+        for (raw,) in rows:
+            name = json.loads(raw).get("received")
+            if name in CATALOG:
+                counts[name] += 1
+        tier_max = {}
+        for name, count in counts.items():
+            if count >= 2:
+                tier = CATALOG[name].tier
+                tier_max[tier] = max(tier_max.get(tier, 0), count)
+        for tier, count in tier_max.items():
+            base = weights[tier]
+            weights[tier] = base + (base * min(count - 1, 4)) // 2
+        return weights
+
     def roll(self, guild, user, request):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -263,7 +288,8 @@ class Collection:
             status = self.roll_status(guild, user, now=now)
             if not status.can_roll:
                 raise TradeError(status.message())
-            tier = weighted_choice(TIER_WEIGHTS)
+            tier_weights = self.adjusted_tier_weights(guild, user)
+            tier = weighted_choice(tier_weights)
             name = weighted_choice(POOLS[tier])
             self._record(request, guild, user, "roll", {"received": name, "cost": ROLL_COST}, now)
             self._pay(request, guild, user, -ROLL_COST)
