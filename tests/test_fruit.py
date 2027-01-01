@@ -162,19 +162,22 @@ class CollectionTests(unittest.TestCase):
         uid = next(iter(UNLIMITED_ROLL_USERS))
         self.seed_cash(uid, 20 * ROLL_COST)
         self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
-        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice", "Uncommon", "Ice"]):
-            self.db.roll(1, uid, 1)
-            self.db.roll(1, uid, 2)
+        for req in range(1, 4):
+            with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]):
+                self.db.roll(1, uid, req)
+        self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
+        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]):
+            self.db.roll(1, uid, 4)
         boosted = self.db.adjusted_tier_weights(1, uid)
         self.assertEqual(boosted["Uncommon"], TIER_WEIGHTS["Uncommon"] + TIER_WEIGHTS["Uncommon"] // 2)
         self.assertEqual(boosted["Common"], TIER_WEIGHTS["Common"])
         with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]) as choice:
-            self.db.roll(1, uid, 3)
+            self.db.roll(1, uid, 5)
             self.assertEqual(choice.call_args_list[0].args[0], boosted)
-        boosted3 = self.db.adjusted_tier_weights(1, uid)
-        self.assertEqual(boosted3["Uncommon"], TIER_WEIGHTS["Uncommon"] * 2)
+        boosted5 = self.db.adjusted_tier_weights(1, uid)
+        self.assertEqual(boosted5["Uncommon"], TIER_WEIGHTS["Uncommon"] * 2)
         distinct = [n for n in CATALOG if n != "Ice"][:10]
-        for idx, name in enumerate(distinct, 4):
+        for idx, name in enumerate(distinct, 6):
             tier = CATALOG[name].tier
             with patch("fruit.weighted_choice", side_effect=[tier, name]):
                 self.db.roll(1, uid, idx)
@@ -205,19 +208,22 @@ class CollectionTests(unittest.TestCase):
         uid = next(iter(UNLIMITED_ROLL_USERS))
         self.seed_cash(uid, 20 * ROLL_COST)
         self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
-        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice", "Uncommon", "Ice"]):
-            self.db.roll(1, uid, 1)
-            self.db.roll(1, uid, 2)
+        for req in range(1, 4):
+            with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]):
+                self.db.roll(1, uid, req)
+        self.assertEqual(self.db.adjusted_tier_weights(1, uid), TIER_WEIGHTS)
+        with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]):
+            self.db.roll(1, uid, 4)
         boosted = self.db.adjusted_tier_weights(1, uid)
         self.assertEqual(boosted["Uncommon"], TIER_WEIGHTS["Uncommon"] + TIER_WEIGHTS["Uncommon"] // 2)
         self.assertEqual(boosted["Common"], TIER_WEIGHTS["Common"])
         with patch("fruit.weighted_choice", side_effect=["Uncommon", "Ice"]) as choice:
-            self.db.roll(1, uid, 3)
+            self.db.roll(1, uid, 5)
             self.assertEqual(choice.call_args_list[0].args[0], boosted)
-        boosted3 = self.db.adjusted_tier_weights(1, uid)
-        self.assertEqual(boosted3["Uncommon"], TIER_WEIGHTS["Uncommon"] * 2)
+        boosted5 = self.db.adjusted_tier_weights(1, uid)
+        self.assertEqual(boosted5["Uncommon"], TIER_WEIGHTS["Uncommon"] * 2)
         distinct = [n for n in CATALOG if n != "Ice"][:10]
-        for idx, name in enumerate(distinct, 4):
+        for idx, name in enumerate(distinct, 6):
             tier = CATALOG[name].tier
             with patch("fruit.weighted_choice", side_effect=[tier, name]):
                 self.db.roll(1, uid, idx)

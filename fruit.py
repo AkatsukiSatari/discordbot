@@ -272,12 +272,12 @@ class Collection:
                 counts[name] += 1
         tier_max = {}
         for name, count in counts.items():
-            if count >= 2:
+            if count >= 4:
                 tier = CATALOG[name].tier
                 tier_max[tier] = max(tier_max.get(tier, 0), count)
         for tier, count in tier_max.items():
             base = weights[tier]
-            weights[tier] = base + (base * min(count - 1, 4)) // 2
+            weights[tier] = base + (base * min(count - 3, 4)) // 2
         return weights
 
     def roll(self, guild, user, request):
